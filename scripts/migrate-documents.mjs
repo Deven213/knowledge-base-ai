@@ -364,6 +364,7 @@ export async function main(argv, env = process.env, out = (s) => console.log(s))
   const results = plan.map((p) => ({ filename: p.entry.filename, sizeBytes: p.entry.size_bytes, action: p.action, note: p.note || undefined }));
   const byName = new Map(results.map((r) => [r.filename, r]));
   let stop = false;
+  const tooLarge = [];
 
   if (o.apply) {
     let done = 0;
@@ -386,12 +387,17 @@ export async function main(argv, env = process.env, out = (s) => console.log(s))
         r.message = up.message;
         out(`    ${up.outcome}: ${up.message ?? ""}`);
       }
-      if (up.outcome === "too-large" || up.outcome === "auth" || up.outcome === "gave-up") {
-        out(`    stopping the run: ${up.outcome === "too-large" ? "raise the target's upload limit (MAX_UPLOAD_MB) and run again" : "fix the cause above and run again (finished documents will be skipped)"}`);
+      if (up.outcome === "too-large") {
+        // The limit applies to this file only: carry on with the others and report it at the end.
+        tooLarge.push(p.entry.filename);
+        out("    over the target's upload limit (MAX_UPLOAD_MB): not imported, continuing with the next file");
+      } else if (up.outcome === "auth" || up.outcome === "gave-up") {
+        out("    stopping the run: fix the cause above and run again (finished documents will be skipped)");
         stop = true;
       }
     }
   }
+  if (tooLarge.length) out(`Over the target's upload limit (MAX_UPLOAD_MB), raise it and run again to import: ${tooLarge.join("; ")}`);
 
   // Final check against what the target holds now.
   let final = existing;
@@ -428,7 +434,7 @@ export async function main(argv, env = process.env, out = (s) => console.log(s))
 
   const report = { when: new Date().toISOString(), target: base, applied: o.apply, manifestEntries: entries.length, readyOnTarget: verifiedReady, results };
   if (o.report) fs.writeFileSync(o.report, JSON.stringify(report, null, 1));
-  return { code: stop ? 2 : 0, report };
+  return { code: stop || tooLarge.length ? 2 : 0, report };
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {

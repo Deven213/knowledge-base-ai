@@ -107,7 +107,7 @@ interface Stub {
   posts: string[]; // filenames of every upload attempt that reached the server
   close(): Promise<void>;
 }
-type Behaviour = "ok" | "too-large" | "lose-answer-once" | "fail-422";
+type Behaviour = "ok" | "too-large" | "too-large-over-600" | "lose-answer-once" | "fail-422";
 
 async function startStub(behaviour: Behaviour, preload: TargetDocument[] = []): Promise<Stub> {
   const docs = [...preload];
@@ -138,6 +138,7 @@ async function startStub(behaviour: Behaviour, preload: TargetDocument[] = []): 
         const start = body.indexOf("\r\n\r\n", body.indexOf("filename=")) + 4;
         const end = body.lastIndexOf(`\r\n--${boundary}--`);
         const size = end - start;
+        if (behaviour === "too-large-over-600" && size > 600) return json(413, { error: "File is too large. The limit is 20 MB." });
         const created: TargetDocument = {
           id: crypto.randomUUID(), filename: name, sizeBytes: size, pageCount: 5, status: behaviour === "fail-422" ? "failed" : "ready",
           error: behaviour === "fail-422" ? "No text could be extracted from this file." : null, chunkCount: 9, indexCurrent: true,
@@ -226,14 +227,38 @@ describe("migrating through the API", () => {
     await stub.close();
   });
 
-  it("stops and explains when the server's upload limit is hit", async () => {
+  it("reports a file over the server's upload limit and exits non-zero", async () => {
     writeManifest(500);
     const stub = await startStub("too-large");
     lines.length = 0;
     const r = await main(args(stub.url, ["--apply"]), creds, out);
     expect(r.code).toBe(2);
     expect(lines.join("\n")).toMatch(/upload limit \(MAX_UPLOAD_MB\)/);
+    expect(stub.docs).toHaveLength(0);
     await stub.close();
+  });
+
+  it("carries on with the other files when one is over the limit", async () => {
+    const multi = fs.mkdtempSync(path.join(os.tmpdir(), "kb-migrate-multi-"));
+    try {
+      fs.writeFileSync(path.join(multi, "A big one.pdf"), Buffer.alloc(800, 1)); // first alphabetically, over the stub's 600-byte limit
+      fs.writeFileSync(path.join(multi, "B small one.pdf"), Buffer.alloc(300, 2));
+      const manifest = path.join(multi, "manifest.json");
+      fs.writeFileSync(
+        manifest,
+        JSON.stringify({ documents: [{ filename: "A big one.pdf", size_bytes: 800, page_count: 5, chunk_count: 9 }, { filename: "B small one.pdf", size_bytes: 300, page_count: 5, chunk_count: 9 }] }),
+      );
+      const stub = await startStub("too-large-over-600");
+      lines.length = 0;
+      const r = await main(["--base", stub.url, "--manifest", manifest, "--source", multi, "--apply", "--retries", "0"], creds, out);
+      expect(stub.posts).toEqual(["A big one.pdf", "B small one.pdf"]); // the second was still attempted
+      expect(stub.docs.map((d) => d.filename)).toEqual(["B small one.pdf"]);
+      expect(r.code).toBe(2); // incomplete, so the caller knows
+      expect(lines.join("\n")).toMatch(/raise it and run again to import: A big one\.pdf/);
+      await stub.close();
+    } finally {
+      fs.rmSync(multi, { recursive: true, force: true });
+    }
   });
 
   it("does not upload twice when the answer is lost (it finds the document on the server instead)", async () => {
