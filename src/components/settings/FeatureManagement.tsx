@@ -2,17 +2,17 @@
 
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
-import { CheckCircle2, Link2, ToggleRight, XCircle } from "lucide-react";
-import { FEATURE_CATEGORIES, featureDefinition, type FeatureKey, type FeatureState } from "@/lib/features";
-import { Badge, PageHeader, Switch } from "../ui";
-import { SettingsTabs } from "./SettingsTabs";
+import { Link2 } from "lucide-react";
+import { FEATURE_CATEGORIES, type FeatureKey, type FeatureState } from "@/lib/features";
+import { Badge, SectionCard, Switch, Toast } from "../ui";
 
 function StatusBadge({ f }: { f: FeatureState }) {
-  if (f.status === "on") return <Badge tone="green">ON</Badge>;
+  if (f.status === "on") return <Badge tone="green">On</Badge>;
   if (f.status === "unavailable") return <Badge tone="amber">Unavailable</Badge>;
-  return <Badge tone="slate">OFF</Badge>;
+  return <Badge tone="slate">Off</Badge>;
 }
 
+/** Modules, grouped, each with a switch. Turning one off hides it and blocks its pages and API; nothing is deleted. */
 export function FeatureManagement({ initial }: { initial: FeatureState[] }) {
   const router = useRouter();
   const [features, setFeatures] = useState(initial);
@@ -60,57 +60,51 @@ export function FeatureManagement({ initial }: { initial: FeatureState[] }) {
 
   return (
     <>
-      <PageHeader
-        back
-        icon={ToggleRight}
-        title="Feature Management"
-        subtitle="Control which modules are visible and available in your application."
-      />
-      <SettingsTabs />
-      <p className="mb-4 text-sm text-slate-500">
-        {onCount} of {features.length} modules available. Turning a feature off hides it and blocks its pages and API. No data
-        is deleted.
+      <p className="mb-6 max-w-3xl text-sm text-slate-500">
+        <span className="font-medium text-slate-700 tabular-nums">
+          {onCount} of {features.length}
+        </span>{" "}
+        modules are available. Turning a feature off hides it and blocks its pages and API. No data is deleted, and turning it back on restores everything as it was.
       </p>
 
       <div className="space-y-6">
-        {FEATURE_CATEGORIES.map((category) => (
-          <section key={category} className="card overflow-hidden" aria-labelledby={`cat-${category}`}>
-            <h2 id={`cat-${category}`} className="border-b border-slate-100 bg-slate-50/60 px-5 py-3 text-sm font-semibold text-slate-700">
-              {category}
-            </h2>
-            <ul className="divide-y divide-slate-100">
-              {features
-                .filter((f) => f.category === category)
-                .map((f) => {
+        {FEATURE_CATEGORIES.map((category) => {
+          const inCategory = features.filter((f) => f.category === category);
+          return (
+            <SectionCard key={category} title={category} description={`${inCategory.filter((f) => f.available).length} of ${inCategory.length} available`} flush>
+              <ul className="divide-y divide-slate-100 border-t border-slate-100">
+                {inCategory.map((f) => {
                   const dep = f.dependsOn ? byKey(f.dependsOn) : null;
                   const blocked = !!(dep && !dep.available);
+                  const cause = f.blockedBy ? byKey(f.blockedBy).name : dep?.name;
                   return (
-                    <li key={f.key} className="flex flex-col gap-3 px-5 py-4 sm:flex-row sm:items-center">
+                    <li key={f.key} className="flex flex-col gap-3 px-5 py-4 sm:flex-row sm:items-center sm:gap-6">
                       <div className="min-w-0 flex-1">
                         <div className="flex flex-wrap items-center gap-2">
-                          <h3 className="font-medium text-slate-900">{f.name}</h3>
+                          <h3 className="text-sm font-medium text-slate-900">{f.name}</h3>
                           <StatusBadge f={f} />
-                          {f.roadmap && <Badge tone="blue">Roadmap</Badge>}
+                          {f.roadmap && <Badge tone="blue">Coming soon</Badge>}
                         </div>
                         <p className="mt-0.5 text-sm text-slate-500">{f.description}</p>
                         {dep && (
-                          <p className="mt-1.5 flex flex-wrap items-center gap-1 text-xs text-slate-500">
-                            <Link2 className="h-3.5 w-3.5" />
-                            Depends on: <span className="font-medium text-slate-700">{dep.name}</span>
-                            {blocked && (
-                              <span className="text-amber-700">
-                                {" "}
-                                · {featureDefinition(f.dependsOn!).name} is off, so this can&apos;t be{" "}
-                                {f.enabled ? "used. Its setting is kept and applies again when it's turned on." : "enabled."}
-                              </span>
-                            )}
+                          <p className={`mt-1.5 flex items-start gap-1.5 text-xs ${blocked ? "text-amber-700" : "text-slate-500"}`}>
+                            <Link2 className="mt-px h-3.5 w-3.5 shrink-0" aria-hidden />
+                            <span>
+                              {blocked ? (
+                                <>
+                                  Needs <strong className="font-medium">{cause}</strong>, which is turned off.{" "}
+                                  {f.enabled ? `This stays switched on but can't be used until ${cause} is back on.` : `Turn ${cause} on first to enable this.`}
+                                </>
+                              ) : (
+                                <>
+                                  Needs <strong className="font-medium text-slate-700">{dep.name}</strong> to be on.
+                                </>
+                              )}
+                            </span>
                           </p>
                         )}
                       </div>
-                      <div className="flex items-center gap-3 sm:justify-end">
-                        <span className="w-8 text-right text-xs font-medium text-slate-500" aria-hidden="true">
-                          {f.enabled ? "ON" : "OFF"}
-                        </span>
+                      <div className="shrink-0">
                         <Switch
                           checked={f.enabled}
                           disabled={blocked}
@@ -122,23 +116,13 @@ export function FeatureManagement({ initial }: { initial: FeatureState[] }) {
                     </li>
                   );
                 })}
-            </ul>
-          </section>
-        ))}
+              </ul>
+            </SectionCard>
+          );
+        })}
       </div>
 
-      {toast && (
-        <div
-          role="status"
-          aria-live="polite"
-          className={`fixed right-4 bottom-4 z-50 flex max-w-sm items-start gap-2 rounded-lg px-4 py-3 text-sm text-white shadow-lg ${
-            toast.ok ? "bg-slate-900" : "bg-red-600"
-          }`}
-        >
-          {toast.ok ? <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-emerald-400" /> : <XCircle className="mt-0.5 h-4 w-4 shrink-0" />}
-          <span>{toast.text}</span>
-        </div>
-      )}
+      {toast && <Toast tone={toast.ok ? "ok" : "error"}>{toast.text}</Toast>}
     </>
   );
 }

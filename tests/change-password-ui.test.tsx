@@ -34,13 +34,13 @@ describe("forced password change (first sign-in)", () => {
     render(<ChangePassword forced email="boss@initech.test" />);
     expect(submit().disabled).toBe(true);
 
-    fill("Abcd-Efgh-Jkmn-Pqrs", "abc");
+    fill("Abcd-Efgh-Jkmn-Pqrs", "elevenchars");
     expect(submit().disabled).toBe(true);
-    expect(screen.getByText("At least 4 characters.").className).toMatch(/red/);
+    expect(screen.getByText("At least 12 characters.").className).toMatch(/red/);
 
-    fill("Abcd-Efgh-Jkmn-Pqrs", "abcd"); // exactly the minimum
+    fill("Abcd-Efgh-Jkmn-Pqrs", "twelve chars"); // exactly the minimum
     expect(submit().disabled).toBe(false);
-    expect(screen.getByText("At least 4 characters.").className).not.toMatch(/red/);
+    expect(screen.getByText("At least 12 characters.").className).not.toMatch(/red/);
 
     fill("Abcd-Efgh-Jkmn-Pqrs", "a long enough password", "something different");
     expect(submit().disabled).toBe(true);

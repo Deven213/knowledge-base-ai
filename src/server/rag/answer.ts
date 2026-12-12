@@ -167,7 +167,7 @@ export async function generateGroundedAnswer(
 <reference_answer>
 ${input.reference}
 </reference_answer>
-Rewrite the reference answer in ${input.language.promptName}. Keep the same sections (translate their titles and tabs), the same section kinds and callout types, the same facts and the same source numbers. Use only the sources above: do not add anything that isn't in them, and if the reference says something the sources don't support, leave it out.`;
+Rewrite the reference answer in ${input.language.promptName}. Keep the same sections (translate their titles, tabs and comparison group labels), the same section kinds, layouts (numbered steps, questions, comparison groups, tables) and callout types, the same facts and the same source numbers. Use only the sources above: do not add anything that isn't in them, and if the reference says something the sources don't support, leave it out.`;
   }
 
   const { text } = await provider.generate({

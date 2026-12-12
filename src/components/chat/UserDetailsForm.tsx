@@ -63,7 +63,7 @@ export function UserDetailsForm({
     <form id={id} onSubmit={submit} noValidate className="grid gap-x-4 gap-y-4 sm:grid-cols-2">
       <div>
         <label htmlFor={fid("name")} className="label">
-          Patient&apos;s Name <span className="font-normal text-slate-400">(optional)</span>
+          Patient&apos;s Name <span className="font-normal text-slate-500">(optional)</span>
         </label>
         <input
           id={fid("name")}
@@ -81,7 +81,7 @@ export function UserDetailsForm({
 
       <div>
         <label htmlFor={fid("age")} className="label">
-          Age <span className="font-normal text-slate-400">(optional)</span>
+          Age <span className="font-normal text-slate-500">(optional)</span>
         </label>
         <div className="relative">
           <input
@@ -97,7 +97,7 @@ export function UserDetailsForm({
             aria-invalid={!!errors.age}
             aria-describedby={describedBy("age") ?? fid("age-unit")}
           />
-          <span id={fid("age-unit")} className="pointer-events-none absolute inset-y-0 right-3 flex items-center text-sm text-slate-400">
+          <span id={fid("age-unit")} className="pointer-events-none absolute inset-y-0 right-3 flex items-center text-sm text-slate-500">
             years
           </span>
         </div>
@@ -106,7 +106,7 @@ export function UserDetailsForm({
 
       <div>
         <label htmlFor={fid("mobile")} className="label">
-          Mobile Number <span className="font-normal text-slate-400">(optional)</span>
+          Mobile Number <span className="font-normal text-slate-500">(optional)</span>
         </label>
         <div className="flex gap-2">
           <select
@@ -142,7 +142,7 @@ export function UserDetailsForm({
 
       <fieldset>
         <legend className="label">
-          Gender <span className="font-normal text-slate-400">(optional)</span>
+          Gender <span className="font-normal text-slate-500">(optional)</span>
         </legend>
         <div className="flex flex-wrap gap-2">
           {GENDERS.map((g) => {
@@ -173,7 +173,7 @@ export function UserDetailsForm({
 
       <div>
         <label htmlFor={fid("condition")} className="label">
-          Condition / Purpose <span className="font-normal text-slate-400">(optional)</span>
+          Condition / Purpose <span className="font-normal text-slate-500">(optional)</span>
         </label>
         {/* Free text with suggestions (datalist): nothing is limited to a fixed list. */}
         <input
@@ -198,7 +198,7 @@ export function UserDetailsForm({
 
       <div>
         <label htmlFor={fid("preferredLanguage")} className="label">
-          Preferred Language <span className="font-normal text-slate-400">(optional)</span>
+          Preferred Language <span className="font-normal text-slate-500">(optional)</span>
         </label>
         <select
           id={fid("preferredLanguage")}
@@ -218,7 +218,7 @@ export function UserDetailsForm({
 
       <div className="sm:col-span-2">
         <label htmlFor={fid("additionalInformation")} className="label">
-          Additional Information <span className="font-normal text-slate-400">(optional)</span>
+          Additional Information <span className="font-normal text-slate-500">(optional)</span>
         </label>
         <textarea
           id={fid("additionalInformation")}

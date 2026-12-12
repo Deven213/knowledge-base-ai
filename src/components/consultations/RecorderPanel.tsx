@@ -2,9 +2,9 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { Mic, Pause, Play, RotateCcw, Square, Trash2 } from "lucide-react";
+import { CheckCircle2, Mic, Pause, Play, RotateCcw, Square, Trash2 } from "lucide-react";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
-import { Alert, Spinner } from "@/components/ui";
+import { Alert, ProgressBar, SectionCard, Spinner } from "@/components/ui";
 import { api } from "@/lib/api";
 import { uploadRecording, type UploadApi } from "@/lib/consultation-upload";
 import type { FinishedRecording } from "./useRecorder";
@@ -60,7 +60,7 @@ function useLeaveGuard(active: boolean) {
 
 function LevelMeter({ level }: { level: number }) {
   return (
-    <div className="h-2 w-40 overflow-hidden rounded-full bg-slate-100" role="meter" aria-label="Microphone level" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(level * 100)}>
+    <div className="h-2 w-full overflow-hidden rounded-full bg-slate-200 sm:w-40" role="meter" aria-label="Microphone level" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(level * 100)}>
       <div className="h-full rounded-full bg-emerald-500 transition-[width] duration-200" style={{ width: `${Math.round(level * 100)}%` }} />
     </div>
   );
@@ -137,11 +137,11 @@ export function RecorderPanel({
   };
 
   return (
-    <div className="card p-5">
+    <SectionCard>
       {recorder.phase === "idle" && !recording && (
-        <div className="flex flex-col items-center gap-3 py-6 text-center">
-          <div className="flex h-14 w-14 items-center justify-center rounded-full bg-red-50 text-red-600">
-            <Mic className="h-7 w-7" />
+        <div className="flex flex-col items-center gap-3 py-4 text-center">
+          <div className="flex h-14 w-14 items-center justify-center rounded-full bg-slate-100 text-slate-600">
+            <Mic className="h-7 w-7" aria-hidden />
           </div>
           <div>
             <p className="font-semibold text-slate-900">Ready to record</p>
@@ -149,8 +149,8 @@ export function RecorderPanel({
               Place the device where it can hear both of you. You can pause at any time. Recording stops by itself after {maxMinutes} minutes. Stay on this page while recording.
             </p>
           </div>
-          <button type="button" className="btn btn-danger px-5 py-2.5" onClick={() => void recorder.start()}>
-            <Mic className="h-4 w-4" /> Start recording
+          <button type="button" className="btn btn-dark w-full px-5 py-2.5 sm:w-auto" onClick={() => void recorder.start()}>
+            <Mic className="h-4 w-4" aria-hidden /> Start recording
           </button>
         </div>
       )}
@@ -163,7 +163,7 @@ export function RecorderPanel({
 
       {(recorder.phase === "recording" || recorder.phase === "paused") && (
         <div className="space-y-4">
-          <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-3">
             <div className="flex items-center gap-3" role="status" aria-live="polite">
               <span className={`h-3 w-3 rounded-full ${recorder.phase === "recording" ? "bg-red-600 motion-safe:animate-pulse" : "bg-amber-500"}`} aria-hidden />
               <span className="text-sm font-semibold text-slate-900">{recorder.phase === "recording" ? "Recording" : "Paused"}</span>
@@ -174,21 +174,22 @@ export function RecorderPanel({
             <LevelMeter level={recorder.level} />
           </div>
           {recorder.silent && <Alert tone="amber">No sound is being picked up. Check that the microphone is connected, not muted, and close to the speakers.</Alert>}
-          <div className="flex flex-wrap gap-2">
+          {/* Two big buttons side by side on a phone (the thumb's reach), Discard under them; one row from "sm" up. */}
+          <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap">
             {recorder.phase === "recording" ? (
-              <button type="button" className="btn btn-outline" onClick={recorder.pause}>
-                <Pause className="h-4 w-4" /> Pause
+              <button type="button" className="btn btn-outline py-2.5" onClick={recorder.pause}>
+                <Pause className="h-4 w-4" aria-hidden /> Pause
               </button>
             ) : (
-              <button type="button" className="btn btn-outline" onClick={recorder.resume}>
-                <Play className="h-4 w-4" /> Resume
+              <button type="button" className="btn btn-outline py-2.5" onClick={recorder.resume}>
+                <Play className="h-4 w-4" aria-hidden /> Resume
               </button>
             )}
-            <button type="button" className="btn btn-dark" onClick={recorder.stop}>
-              <Square className="h-4 w-4" /> Stop and save
+            <button type="button" className="btn btn-dark py-2.5" onClick={recorder.stop}>
+              <Square className="h-4 w-4" aria-hidden /> Stop and save
             </button>
-            <button type="button" className="btn btn-ghost text-red-700" onClick={() => setConfirmDiscard(true)}>
-              <Trash2 className="h-4 w-4" /> Discard
+            <button type="button" className="btn btn-ghost col-span-2 py-2.5 text-red-700 sm:col-span-1" onClick={() => setConfirmDiscard(true)}>
+              <Trash2 className="h-4 w-4" aria-hidden /> Discard
             </button>
           </div>
         </div>
@@ -204,7 +205,7 @@ export function RecorderPanel({
 
       {uploaded && (
         <p className="flex items-center justify-center gap-2 py-8 text-sm font-medium text-emerald-700" role="status">
-          Saved securely. Preparing your note…
+          <CheckCircle2 className="h-4 w-4 shrink-0" aria-hidden /> Saved securely. Preparing your note…
         </p>
       )}
 
@@ -213,9 +214,7 @@ export function RecorderPanel({
           <p className="flex items-center gap-2 text-sm font-medium text-slate-800">
             <Spinner /> Sending the recording securely… {Math.round(progress * 100)}%
           </p>
-          <div className="h-2 overflow-hidden rounded-full bg-slate-100" role="progressbar" aria-label="Upload progress" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(progress * 100)}>
-            <div className="h-full rounded-full bg-brand-600 transition-[width]" style={{ width: `${Math.round(progress * 100)}%` }} />
-          </div>
+          <ProgressBar value={progress * 100} label="Upload progress" />
           <p className="text-xs text-slate-500">Keep this page open until it finishes.</p>
         </div>
       )}
@@ -226,10 +225,10 @@ export function RecorderPanel({
           <p className="text-sm text-slate-600">Your recording is still here, on this page. Nothing has been lost, so try again when the connection is back. Do not close this page.</p>
           <div className="flex flex-wrap gap-2">
             <button type="button" className="btn btn-dark" onClick={() => void send(recording)}>
-              <RotateCcw className="h-4 w-4" /> Try again
+              <RotateCcw className="h-4 w-4" aria-hidden /> Try again
             </button>
             <button type="button" className="btn btn-ghost text-red-700" onClick={() => setConfirmDiscard(true)}>
-              <Trash2 className="h-4 w-4" /> Discard the recording
+              <Trash2 className="h-4 w-4" aria-hidden /> Discard the recording
             </button>
           </div>
         </div>
@@ -239,7 +238,7 @@ export function RecorderPanel({
         <div className="space-y-3 py-2">
           <Alert>{recorder.error}</Alert>
           <button type="button" className="btn btn-dark" onClick={() => void recorder.start()}>
-            <RotateCcw className="h-4 w-4" /> Try again
+            <RotateCcw className="h-4 w-4" aria-hidden /> Try again
           </button>
         </div>
       )}
@@ -264,6 +263,6 @@ export function RecorderPanel({
           </p>
         </ConfirmDialog>
       )}
-    </div>
+    </SectionCard>
   );
 }

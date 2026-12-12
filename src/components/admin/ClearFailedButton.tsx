@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { CheckCircle2, Trash2, XCircle } from "lucide-react";
-import { Modal, Spinner } from "@/components/ui";
+import { Modal, Spinner, Toast } from "@/components/ui";
 import { api } from "@/lib/api";
 import type { ClearFailedDocumentsDTO } from "@/lib/types";
 
@@ -49,16 +49,19 @@ export function ClearFailedButton({
 
   return (
     <>
-      <button
-        type="button"
-        className="btn btn-outline"
-        disabled={clearing || failedCount === 0}
-        aria-busy={clearing}
-        onClick={() => setConfirmOpen(true)}
-      >
-        {clearing ? <Spinner className="h-4 w-4" /> : <Trash2 className="h-4 w-4" />}
-        {clearing ? "Clearing..." : `Clear ${failedCount} failed`}
-      </button>
+      {/* Nothing failed: no button at all (the confirmation and the result message below stay mounted, so a clear that just finished still reports). */}
+      {(failedCount > 0 || clearing) && (
+        <button
+          type="button"
+          className="btn btn-outline"
+          disabled={clearing || failedCount === 0}
+          aria-busy={clearing}
+          onClick={() => setConfirmOpen(true)}
+        >
+          {clearing ? <Spinner className="h-4 w-4" /> : <Trash2 className="h-4 w-4" />}
+          {clearing ? "Clearing..." : `Clear ${failedCount} failed`}
+        </button>
+      )}
 
       <Modal
         open={confirmOpen}
@@ -75,23 +78,17 @@ export function ClearFailedButton({
           </>
         }
       >
-        <p className="text-sm text-slate-600">
+        <p className="text-sm text-slate-700">
           This will remove {failedCount} failed document records from the current knowledge base. Indexed and processing
           documents will not be affected.
         </p>
       </Modal>
 
       {toast && (
-        <div
-          role={toast.ok ? "status" : "alert"}
-          aria-live="polite"
-          className={`fixed right-4 bottom-4 z-50 flex max-w-sm items-start gap-2 rounded-lg px-4 py-3 text-sm text-white shadow-lg ${
-            toast.ok ? "bg-slate-900" : "bg-red-600"
-          }`}
-        >
-          {toast.ok ? <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-emerald-400" /> : <XCircle className="mt-0.5 h-4 w-4 shrink-0" />}
+        <Toast tone={toast.ok ? "ok" : "error"}>
+          {toast.ok ? <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-400" aria-hidden /> : <XCircle className="h-4 w-4 shrink-0" aria-hidden />}
           <span>{toast.text}</span>
-        </div>
+        </Toast>
       )}
     </>
   );

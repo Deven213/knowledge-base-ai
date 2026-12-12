@@ -1,119 +1,151 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useState } from "react";
-import { ArrowRight, Database, FileText, LayoutDashboard, MessageSquare, MessagesSquare, type LucideIcon } from "lucide-react";
-import { Alert, Badge, formatBytes, formatDate, PageHeader, Spinner } from "@/components/ui";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { FileText, FileUp, MessageSquare, Plug, Stethoscope } from "lucide-react";
+import { UploadDialog } from "@/components/admin/UploadDialog";
+import { DashboardSkeleton } from "@/components/dashboard/DashboardSkeleton";
+import { documentSummary } from "@/components/dashboard/derive";
+import { RecentConversations, RecentDocuments } from "@/components/dashboard/RecentActivity";
+import { ReadinessCard, StatGrid } from "@/components/dashboard/ReadinessCard";
+import { AiStatusCard, ShortcutList, WorkspaceCard, type Shortcut } from "@/components/dashboard/SidePanels";
+import { useSession } from "@/components/dashboard/useSession";
 import { useFeatures } from "@/components/features/FeatureProvider";
+import { Alert, PageHeader, SectionCard } from "@/components/ui";
 import { api } from "@/lib/api";
-import { PROVIDER_LABELS, type DocumentDTO, type StatsDTO } from "@/lib/types";
+import { INTEGRATIONS_HREF } from "@/lib/integrations";
+import { PROVIDER_LABELS, type ConversationSummaryDTO, type DocumentDTO, type StatsDTO } from "@/lib/types";
 
-function StatCard({ icon: Icon, label, value, hint }: { icon: LucideIcon; label: string; value: string | number; hint?: string }) {
-  return (
-    <div className="card p-5">
-      <div className="flex items-center justify-between">
-        <p className="text-sm font-medium text-slate-500">{label}</p>
-        <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-brand-50 text-brand-600">
-          <Icon className="h-4.5 w-4.5" />
-        </div>
-      </div>
-      <p className="mt-2 text-3xl font-bold tracking-tight">{value}</p>
-      {hint && <p className="mt-1 text-xs text-slate-500">{hint}</p>}
-    </div>
-  );
+const DOCUMENTS_HREF = "/admin/documents";
+const AI_SETTINGS_HREF = "/admin/ai-models";
+
+interface Loaded {
+  stats: StatsDTO;
+  /** The document list; null when the Documents module is off or the list could not be loaded. */
+  documents: DocumentDTO[] | null;
+  /** Recent chats; null when Chat is off or they could not be loaded. */
+  conversations: ConversationSummaryDTO[] | null;
 }
 
 export default function DashboardPage() {
-  const [stats, setStats] = useState<StatsDTO | null>(null);
-  const [recent, setRecent] = useState<DocumentDTO[]>([]);
-  const [error, setError] = useState<string | null>(null);
   const features = useFeatures();
-  // The document list belongs to the Knowledge Base; the Recent documents panel links to Documents.
-  const showRecent = features.documents;
+  const { session, can } = useSession();
+  const [data, setData] = useState<Loaded | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [uploadOpen, setUploadOpen] = useState(false);
+  const withDocuments = features.documents;
+  const withChat = features.chat;
+
+  const load = useCallback(
+    () =>
+      // The numbers are the page; the recent lists are extras, so one of them failing does not take the page down.
+      Promise.allSettled([
+        api.stats(),
+        withDocuments ? api.listDocuments() : Promise.resolve(null),
+        withChat ? api.listConversations() : Promise.resolve(null),
+      ]).then(([stats, documents, conversations]) => {
+        if (stats.status === "rejected") {
+          setError((stats.reason as Error).message || "Something went wrong.");
+          return;
+        }
+        setError(null);
+        setData({
+          stats: stats.value,
+          documents: documents.status === "fulfilled" ? documents.value : null,
+          conversations: conversations.status === "fulfilled" ? conversations.value : null,
+        });
+      }),
+    [withDocuments, withChat],
+  );
 
   useEffect(() => {
-    Promise.all([api.stats(), showRecent ? api.listDocuments() : Promise.resolve([])])
-      .then(([s, docs]) => {
-        setStats(s);
-        setRecent(docs.slice(0, 5));
-      })
-      .catch((err: Error) => setError(err.message));
-  }, [showRecent]);
+    void load();
+  }, [load]);
+
+  const summary = useMemo(() => (data ? documentSummary(data.stats, data.documents) : null), [data]);
+
+  const canUpload = withDocuments && can("documents:write");
+  const documentsHref = withDocuments ? DOCUMENTS_HREF : null;
+  const openUpload = canUpload ? () => setUploadOpen(true) : null;
+
+  const shortcuts: Shortcut[] = [];
+  if (withChat) {
+    shortcuts.push({
+      key: "chat",
+      title: "Open chat",
+      description: summary && summary.searchable > 0 ? "Ask a question and get an answer with its sources" : "Upload a document first, then ask questions about it",
+      icon: MessageSquare,
+      href: "/chat",
+    });
+  }
+  if (openUpload) shortcuts.push({ key: "upload", title: "Upload documents", description: "Add PDF, Word, text, spreadsheet or slide files", icon: FileUp, onClick: openUpload });
+  if (withDocuments) shortcuts.push({ key: "documents", title: "Manage documents", description: "Search, review and remove what the AI answers from", icon: FileText, href: DOCUMENTS_HREF });
+  if (features.sync_integrations && can("integrations:manage")) {
+    shortcuts.push({ key: "integrations", title: "Connect a source", description: "Websites, Google Drive and OneDrive", icon: Plug, href: INTEGRATIONS_HREF });
+  }
+  // Strict on purpose: `can()` says yes while the session is loading, and this shortcut must never flash for a role that lacks it.
+  if (features.consultations && session && can("consultations:use")) {
+    shortcuts.push({ key: "consultations", title: "Record a consultation", description: "Draft a clinical note from a visit", icon: Stethoscope, href: "/admin/consultations" });
+  }
 
   return (
     <>
-      <PageHeader icon={LayoutDashboard} title="Dashboard" subtitle="Overview of your knowledge base" />
+      <PageHeader title="Dashboard" subtitle="Your knowledge base at a glance" />
 
-      {error && (
-        <div className="mb-4">
-          <Alert>{error}</Alert>
+      {error && !data && (
+        <SectionCard>
+          <Alert>
+            <p className="font-medium">The dashboard could not be loaded.</p>
+            <p className="mt-0.5">{error}</p>
+          </Alert>
+          <button
+            type="button"
+            className="btn btn-outline mt-3"
+            onClick={() => {
+              setError(null);
+              void load();
+            }}
+          >
+            Try again
+          </button>
+        </SectionCard>
+      )}
+
+      {!data && !error && <DashboardSkeleton />}
+
+      {data && summary && (
+        <div className="space-y-6">
+          {!data.stats.activeProviderReady && (
+            <Alert tone="amber">
+              {PROVIDER_LABELS[data.stats.activeProvider]} is not fully configured, so chat can&apos;t answer yet.{" "}
+              {features.ai_model_settings && (
+                <Link href={AI_SETTINGS_HREF} className="font-medium underline">
+                  Open AI Model Settings
+                </Link>
+              )}
+            </Alert>
+          )}
+
+          <ReadinessCard summary={summary} documentsHref={documentsHref} onUpload={openUpload} canUpload={canUpload} />
+
+          <StatGrid summary={summary} conversations={data.stats.conversations} questions={data.stats.questions} documentsHref={documentsHref} />
+
+          {/* grid-cols-1 and min-w-0: a long conversation title or file name truncates instead of stretching the column past the screen. */}
+          <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
+            <div className="min-w-0 space-y-6 lg:col-span-2">
+              {withChat && <RecentConversations conversations={data.conversations} canAsk={summary.searchable > 0} />}
+              {withDocuments && <RecentDocuments documents={data.documents} onUpload={openUpload} />}
+            </div>
+            <div className="min-w-0 space-y-6">
+              <ShortcutList shortcuts={shortcuts} />
+              <AiStatusCard stats={data.stats} settingsHref={features.ai_model_settings ? AI_SETTINGS_HREF : null} />
+              {session && <WorkspaceCard session={session} />}
+            </div>
+          </div>
         </div>
       )}
 
-      {!stats ? (
-        !error && (
-          <div className="flex justify-center py-14 text-slate-400">
-            <Spinner className="h-6 w-6" />
-          </div>
-        )
-      ) : (
-        <>
-          {!stats.activeProviderReady && (
-            <div className="mb-4">
-              <Alert tone="amber">
-                {PROVIDER_LABELS[stats.activeProvider]} is not fully configured, so chat can&apos;t answer yet.{" "}
-                {features.ai_model_settings && (
-                  <Link href="/admin/ai-models" className="font-medium underline">
-                    Open AI Model Settings
-                  </Link>
-                )}
-              </Alert>
-            </div>
-          )}
-
-          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-            <StatCard
-              icon={FileText}
-              label="Documents"
-              value={stats.documents.ready}
-              hint={`${formatBytes(stats.documents.bytes)} total${stats.documents.failed ? ` · ${stats.documents.failed} failed` : ""}`}
-            />
-            <StatCard icon={Database} label="Indexed chunks" value={stats.documents.chunks} hint={stats.embeddingModel} />
-            <StatCard icon={MessagesSquare} label="Conversations" value={stats.conversations} />
-            <StatCard icon={MessageSquare} label="Questions asked" value={stats.questions} />
-          </div>
-
-          {showRecent && (
-            <section className="card mt-6 p-5">
-              <div className="mb-3 flex items-center justify-between">
-                <h2 className="font-semibold">Recent documents</h2>
-                <Link href="/admin/documents" className="flex items-center gap-1 text-sm font-medium text-brand-600 hover:underline">
-                  View all <ArrowRight className="h-3.5 w-3.5" />
-                </Link>
-              </div>
-              {recent.length === 0 ? (
-                <p className="py-6 text-center text-sm text-slate-500">
-                  No documents yet.{" "}
-                  <Link href="/admin/documents" className="font-medium text-brand-600 hover:underline">
-                    Upload one
-                  </Link>
-                </p>
-              ) : (
-                <ul className="divide-y divide-slate-100">
-                  {recent.map((d) => (
-                    <li key={d.id} className="flex items-center gap-3 py-2.5">
-                      <FileText className="h-4 w-4 shrink-0 text-slate-400" />
-                      <span className="min-w-0 flex-1 truncate text-sm font-medium">{d.filename}</span>
-                      <span className="hidden text-xs text-slate-500 sm:inline">{formatDate(d.createdAt)}</span>
-                      {d.status === "ready" ? <Badge tone="green">Indexed</Badge> : d.status === "failed" ? <Badge tone="red">Failed</Badge> : <Badge tone="amber">Processing</Badge>}
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </section>
-          )}
-        </>
-      )}
+      <UploadDialog open={uploadOpen} onClose={() => setUploadOpen(false)} onUploaded={() => void load()} />
     </>
   );
 }

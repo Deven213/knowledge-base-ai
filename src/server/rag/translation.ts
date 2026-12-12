@@ -1,6 +1,8 @@
 import "server-only";
 import { createHash } from "node:crypto";
 import type { AIResponse } from "@/lib/ai-response";
+import { normalizeDigits } from "@/lib/digits";
+import { splitCodeFences } from "@/lib/code-fences";
 import type { AnswerLanguage } from "@/lib/languages";
 import type { LLMProvider, ResponseFormat } from "../llm/types";
 import { textContent } from "../llm/types";
@@ -34,8 +36,9 @@ Rules:
 - Translate only what is written. Never add, remove, soften or strengthen a fact, warning, contraindication, dose, value or condition.
 - Keep every source marker such as [1] or [2, 3] exactly as written, next to the words it followed.
 - Keep **double asterisks** around the translation of the words they surrounded.
+- A fenced code block (the lines between two fence lines made of three backtick characters) is not text: copy it exactly, character for character, fence lines included.
 - Keep all numbers written with Western digits (0-9). Keep units, symbols (< > ≥ ≤ % /), abbreviations (for example eGFR, ALT) and drug names exactly as written. Use the language's standard medical term; if none is in common use, keep the English term.
-- Write in the language's own script (Devanagari for Hindi, Gujarati script for Gujarati): never in another language's script, and never as Latin transliteration.
+- Write in the language's own script (Devanagari for Hindi, Gujarati script for Gujarati): never in another language's script, and never as Latin transliteration. Never put a word of any other language (such as Chinese, Japanese, Korean or Arabic) into a sentence; when no standard term exists, keep the English term in Latin letters.
 - Keep it short and plain, like the original. No explanations and no extra text.`;
 }
 
@@ -48,7 +51,8 @@ const translatable = (s: string) => /\p{L}/u.test(s);
 
 /**
  * Applies `f` to every piece of text of the answer a person reads, in a fixed order: title, summary, then each section's
- * title, tab, paragraph, bullets, table (headers then rows) and callout (label then text). Everything else is copied.
+ * title, tab, paragraph, bullets, comparison groups (label then points, group by group), table (headers then rows) and callout
+ * (label then text). Everything else is copied.
  */
 function mapText(answer: AIResponse, f: Visit): AIResponse {
   const t = (s: string) => (translatable(s) ? f(s) : s);
@@ -63,6 +67,7 @@ function mapText(answer: AIResponse, f: Visit): AIResponse {
       tab: o(s.tab),
       content: o(s.content),
       bullets: s.bullets?.map(t),
+      groups: s.groups?.map((g) => ({ label: t(g.label), bullets: g.bullets.map(t) })),
       table: s.table ? { headers: s.table.headers.map(t), rows: s.table.rows.map((row) => row.map(t)) } : undefined,
       callout: s.callout ? { ...s.callout, label: o(s.callout.label), text: t(s.callout.text) } : undefined,
     })),
@@ -88,13 +93,11 @@ export function applyText(answer: AIResponse, translated: string[], language: st
 
 const MARKER = /\[\d+(?:\s*[,–-]\s*\d+)*\]/g;
 
-/** Devanagari and Gujarati digits to 0-9, so a value written in them is still the same value. */
-export function normalizeDigits(s: string): string {
-  return s.replace(/[०-९૦-૯]/g, (d) => String(d.charCodeAt(0) - (d.charCodeAt(0) >= 0x0ae6 ? 0x0ae6 : 0x0966)));
-}
+export { normalizeDigits }; // moved to lib/digits.ts, so the structured-answer cleaner can use it without importing this module
 
 const markersOf = (s: string) => (s.match(MARKER) ?? []).map((m) => m.replace(/\s+/g, "")).sort();
 const numbersOf = (s: string) => (s.replace(MARKER, "").match(/\d+/g) ?? []).sort();
+const codeBlocksOf = (s: string) => splitCodeFences(s).flatMap((p) => (p.type === "code" ? [p.code] : []));
 const boldCount = (s: string) => (s.match(/\*\*/g) ?? []).length;
 const same = (a: string[], b: string[]) => a.length === b.length && a.every((x, i) => x === b[i]);
 
@@ -112,6 +115,15 @@ const SCRIPT_LETTERS: Record<ScriptName, RegExp> = {
 };
 const SCRIPT_LABEL: Record<ScriptName, string> = { latin: "Latin (English)", devanagari: "Devanagari (Hindi)", gujarati: "Gujarati" };
 const lettersOf = (text: string, script: ScriptName) => (text.match(SCRIPT_LETTERS[script]) ?? []).length;
+
+/**
+ * Letters of any writing system an answer in English, Hindi or Gujarati has no use for (Chinese, Japanese, Korean, Arabic, Cyrillic,
+ * Thai, another Indian script…). Greek is allowed (µg, β-blocker), as are digits, punctuation, symbols and combining marks.
+ * A model that is asked for Hindi sometimes drops a word of another language into the sentence ("A1C阈值"): the letters of the
+ * three scripts above can't show that, so it is checked on its own.
+ */
+const STRAY_LETTERS = /[^\p{Script=Latin}\p{Script=Greek}\p{Script=Devanagari}\p{Script=Gujarati}\p{Script=Common}\p{Script=Inherited}]+/u;
+const strayOf = (text: string): string | null => text.match(STRAY_LETTERS)?.[0] ?? null;
 
 /**
  * Null when `strings` are written in `target`'s script, otherwise what is wrong. Technical terms, drug names and
@@ -150,7 +162,10 @@ export function checkTranslation(original: string[], translated: unknown, script
     if (!out) return { ok: false, reason: `string ${i + 1} is empty` };
     if (!same(markersOf(src), markersOf(out))) return { ok: false, reason: `string ${i + 1} must keep the source markers ${markersOf(src).join(" ") || "(none)"} exactly` };
     if (boldCount(src) !== boldCount(out)) return { ok: false, reason: `string ${i + 1} must keep the ** markers` };
+    if (!same(codeBlocksOf(src), codeBlocksOf(out))) return { ok: false, reason: `string ${i + 1} must keep its code blocks exactly as written` };
     if (!same(numbersOf(src), numbersOf(out))) return { ok: false, reason: `string ${i + 1} must keep exactly the numbers ${numbersOf(src).join(", ") || "(none)"}` };
+    const stray = strayOf(out);
+    if (stray && !strayOf(src)) return { ok: false, reason: `string ${i + 1} contains "${stray}", which is from another language: write every word in the requested language, keeping only technical terms and abbreviations in Latin letters` };
     strings.push(out);
   }
   const wrongScript = script ? scriptProblem(strings, script, original) : null;

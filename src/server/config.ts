@@ -131,6 +131,24 @@ const envSchema = z.object({
   TEMPORARY_PASSWORD_HOURS: z.coerce.number().int().min(1).max(24 * 30).default(72),
   /** How long a sign-in lasts. */
   AUTH_SESSION_HOURS: z.coerce.number().int().min(1).max(24 * 30).default(24),
+  // ── Two-step verification (authenticator app) ──
+  /**
+   * 32-byte base64 key that seals each person's authenticator secret at rest (and keys the hashes of their recovery codes). Without it nobody
+   * can turn two-step verification on (the server says so instead of storing a secret unprotected); people who already have it keep working
+   * only while the SAME key is configured, so keep it with the other secrets and back it up with them. Generate one with:
+   * node -e "console.log(require('crypto').randomBytes(32).toString('base64'))"
+   */
+  MFA_ENCRYPTION_KEY: optionalString.refine((v) => v === undefined || Buffer.from(v, "base64").length === 32, {
+    message: "MFA_ENCRYPTION_KEY must be 32 bytes encoded as base64 (generate one with: node -e \"console.log(require('crypto').randomBytes(32).toString('base64'))\").",
+  }),
+  // ── Rate limits on the endpoints that cost money or CPU (AI answers, speech, uploads, consultation processing) ──
+  /** Multiplies every limit (0.5 = half as many requests allowed, 2 = twice as many). 1 = the built-in limits (server/security/rate-limit.ts). */
+  RATE_LIMIT_SCALE: z.coerce.number().min(0.1).max(100).default(1),
+  /** Emergency switch only: turns the limits off. Leave unset. */
+  RATE_LIMITS_DISABLED: z
+    .enum(["true", "false"])
+    .optional()
+    .transform((v) => v === "true"),
   // Runtime-only path; tell the bundler's file tracer not to follow it.
   DATA_DIR: optionalString.transform((v) => path.resolve(/*turbopackIgnore: true*/ v ?? "./data")),
 });

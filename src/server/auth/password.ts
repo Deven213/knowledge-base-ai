@@ -1,6 +1,7 @@
 import "server-only";
 import { randomBytes, scrypt as scryptCallback, timingSafeEqual, type ScryptOptions } from "node:crypto";
 import { PASSWORD_MAX_LENGTH, PASSWORD_MIN_LENGTH } from "@/lib/password-policy";
+import { predictablePasswordProblem } from "@/lib/password-strength.mjs";
 
 // Password hashing with scrypt (built into Node, so no extra dependency). A stored hash looks like
 //   scrypt$<N>$<r>$<p>$<salt, base64>$<hash, base64>
@@ -70,12 +71,17 @@ export async function burnPasswordCheck(password: string, params: ScryptParams =
   return null;
 }
 
-/** A message the user can act on, or null when the password is acceptable. */
+/**
+ * A message the user can act on, or null when the password is acceptable.
+ *
+ * This is the rule for CHOOSING a password (an invitation, a change, a bootstrap). It is never applied to signing in:
+ * a stored password that predates the rule keeps working, so nobody is locked out by a policy change.
+ */
 export function passwordProblem(password: unknown, email: string): string | null {
   if (typeof password !== "string") return "Enter a password.";
   if (password.length < PASSWORD_MIN_LENGTH) return `Use at least ${PASSWORD_MIN_LENGTH} characters.`;
   if (password.length > PASSWORD_MAX_LENGTH) return `Use at most ${PASSWORD_MAX_LENGTH} characters.`;
   if (password.trim().toLowerCase() === email.trim().toLowerCase()) return "The password can't be your email address.";
   if (/^(.)\1+$/.test(password)) return "Choose a less repetitive password.";
-  return null;
+  return predictablePasswordProblem(password);
 }

@@ -1,10 +1,11 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { RefreshCw } from "lucide-react";
+import { RefreshCw, ScrollText } from "lucide-react";
 import { api } from "@/lib/api";
 import type { AuditEntryDTO } from "@/lib/types";
-import { Alert, Badge, formatDate, Spinner } from "../ui";
+import { ResponsiveTable, RowsSkeleton, type TableColumn } from "../settings/ResponsiveTable";
+import { Alert, Badge, EmptyState, formatDate, SectionCard, Spinner } from "../ui";
 
 const PAGE = 100;
 
@@ -28,6 +29,12 @@ const ACTION_LABEL: Record<string, string> = {
   "auth.platform_admin.login": "Super Admin signed in",
   "auth.invitation.accept": "Accepted an invitation",
   "auth.password.change": "Chose a new password",
+  "auth.mfa.enable": "Turned on two-step verification",
+  "auth.mfa.disable": "Turned off two-step verification",
+  "auth.mfa.recovery_codes.regenerate": "Made new recovery codes",
+  "auth.mfa.recovery_code.use": "Signed in with a recovery code",
+  "auth.mfa.verify_failed": "Wrong two-step code at sign-in",
+  "platform.user.mfa_reset": "Removed a person's two-step verification",
   "org.invitation.create": "Invited a person",
   "org.invitation.revoke": "Withdrew an invitation",
   "org.member.role_change": "Changed a role",
@@ -38,6 +45,16 @@ const detailText = (details: AuditEntryDTO["details"]) =>
   Object.entries(details)
     .map(([k, v]) => `${k}: ${String(v)}`)
     .join(", ");
+
+/** What was done, in plain words, and to what (a workspace or an account) when it was about one. */
+function Action({ entry }: { entry: AuditEntryDTO }) {
+  return (
+    <p className="text-sm">
+      <span className="font-medium text-slate-900">{ACTION_LABEL[entry.action] ?? entry.action}</span>
+      {entry.targetLabel ? <span className="text-slate-600"> · {entry.targetLabel}</span> : null}
+    </p>
+  );
+}
 
 /** The audit trail (newest first). Append-only on the server: nothing here can be edited or removed. */
 export function AuditPanel() {
@@ -76,44 +93,91 @@ export function AuditPanel() {
     }
   }
 
+  const columns: TableColumn<AuditEntryDTO>[] = [
+    { id: "when", header: "When", className: "whitespace-nowrap text-xs text-slate-500", cell: (e) => formatDate(e.at, true) },
+    { id: "action", header: "Action", className: "max-w-0 w-1/3", cell: (e) => <Action entry={e} /> },
+    {
+      id: "by",
+      header: "By",
+      className: "max-w-0 w-1/5",
+      cell: (e) => (
+        <>
+          <p className="truncate text-sm" title={e.actorEmail ?? undefined}>
+            {e.actorEmail ?? "unknown"}
+          </p>
+          {e.ip && <p className="truncate text-xs text-slate-500">{e.ip}</p>}
+        </>
+      ),
+    },
+    {
+      id: "details",
+      header: "Details",
+      className: "max-w-0 w-1/4 text-xs text-slate-500",
+      cell: (e) => {
+        const text = detailText(e.details);
+        return text ? (
+          <p className="truncate" title={text}>
+            {text}
+          </p>
+        ) : null;
+      },
+    },
+    { id: "outcome", header: "Result", className: "text-right", cell: (e) => (e.outcome === "success" ? <span className="text-xs text-slate-500">Success</span> : <Badge tone="red">{e.outcome}</Badge>) },
+  ];
+
   return (
-    <section className="card" aria-labelledby="audit-heading">
-      <div className="flex flex-wrap items-center gap-3 border-b border-slate-100 px-5 py-4">
-        <div className="min-w-0 flex-1">
-          <h2 id="audit-heading" className="text-lg font-semibold">Audit log</h2>
-          <p className="text-sm text-slate-500">Super Admin access and administrative changes. Records can&apos;t be edited or deleted, and never contain passwords or setup links.</p>
-        </div>
-        <button type="button" className="btn btn-outline" onClick={() => { setEntries(null); setError(null); setReload((n) => n + 1); }}>
+    <SectionCard
+      title="Audit log"
+      description="Super Admin access and administrative changes. Records can't be edited or deleted, and never contain passwords or setup links."
+      actions={
+        <button
+          type="button"
+          className="btn btn-outline"
+          onClick={() => {
+            setEntries(null);
+            setError(null);
+            setReload((n) => n + 1);
+          }}
+        >
           <RefreshCw className="h-4 w-4" /> Refresh
         </button>
-      </div>
-      {error && <div className="p-4"><Alert>{error}</Alert></div>}
-      {!entries && !error && (
-        <div className="flex justify-center py-12 text-slate-400">
-          <Spinner className="h-6 w-6" />
+      }
+      flush
+    >
+      {error && (
+        <div className="px-5 pb-4">
+          <Alert>{error}</Alert>
         </div>
       )}
-      {entries && entries.length === 0 && <p className="px-5 py-6 text-sm text-slate-500">Nothing recorded yet.</p>}
+      {!entries && !error && <RowsSkeleton rows={5} label="Loading the audit log…" />}
+      {entries && entries.length === 0 && (
+        <div className="border-t border-slate-100">
+          <EmptyState icon={ScrollText} title="Nothing recorded yet.">
+            Super Admin sign-ins and changes to customers appear here as they happen.
+          </EmptyState>
+        </div>
+      )}
       {entries && entries.length > 0 && (
-        <ul className="divide-y divide-slate-100">
-          {entries.map((e) => (
-            <li key={e.id} className="flex flex-wrap items-start gap-x-4 gap-y-1 px-5 py-3 text-sm">
-              <span className="w-40 shrink-0 text-xs text-slate-500">{formatDate(e.at, true)}</span>
-              <div className="min-w-0 flex-1">
-                <p className="font-medium text-slate-800">
-                  {ACTION_LABEL[e.action] ?? e.action}
-                  {e.targetLabel ? <span className="font-normal text-slate-600"> · {e.targetLabel}</span> : null}
-                </p>
-                <p className="truncate text-xs text-slate-500">
-                  by {e.actorEmail ?? "unknown"}
-                  {e.ip ? ` · ${e.ip}` : ""}
-                  {Object.keys(e.details).length > 0 ? ` · ${detailText(e.details)}` : ""}
-                </p>
+        <ResponsiveTable
+          label="Audit log"
+          rows={entries}
+          getKey={(e) => e.id}
+          columns={columns}
+          renderCard={(e) => (
+            <div className="space-y-1">
+              <div className="flex items-start justify-between gap-3">
+                <Action entry={e} />
+                {e.outcome !== "success" && <Badge tone="red">{e.outcome}</Badge>}
               </div>
-              {e.outcome !== "success" && <Badge tone="red">{e.outcome}</Badge>}
-            </li>
-          ))}
-        </ul>
+              <p className="text-xs text-slate-500">{formatDate(e.at, true)}</p>
+              <p className="text-xs break-words text-slate-500">
+                by {e.actorEmail ?? "unknown"}
+                {e.ip ? ` · ${e.ip}` : ""}
+                {Object.keys(e.details).length > 0 ? ` · ${detailText(e.details)}` : ""}
+              </p>
+            </div>
+          )}
+        />
       )}
       {more && (
         <div className="border-t border-slate-100 p-3 text-center">
@@ -122,6 +186,6 @@ export function AuditPanel() {
           </button>
         </div>
       )}
-    </section>
+    </SectionCard>
   );
 }

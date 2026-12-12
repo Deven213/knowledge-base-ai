@@ -115,7 +115,7 @@ describe("languages and prompts", () => {
     expect(hi).toContain("Response language: Hindi");
     expect(hi).toContain("Keep document names, page numbers, source numbers and [n] markers exactly");
     expect(hi).toContain("Answer using ONLY the numbered sources"); // grounding rules unchanged
-    expect(hi).toContain("never write HTML");
+    expect(hi).toContain("Never write HTML"); // the output rules are still part of the prompt
   });
 
   it("detects questions that need an English search query", () => {

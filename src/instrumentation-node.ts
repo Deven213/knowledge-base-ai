@@ -4,6 +4,7 @@ import { getConfig } from "./server/config";
 import { getDb } from "./server/db/client";
 import { SystemMaintenance } from "./server/db/system";
 import { startConsultationWorker } from "./server/consultations/worker";
+import { securityWarnings } from "./server/security/startup-checks";
 
 // Fail fast with a readable message if the environment is misconfigured.
 const config = getConfig();
@@ -18,6 +19,9 @@ maintenance.failInterruptedRuns();
 
 // First owner and (optional) demo account. Safe to repeat on every start.
 await ensureBootstrap(db, config);
+
+// Settings that weaken the server's own protections (one log line each, never a value). Warnings only: see security/startup-checks.ts.
+for (const warning of securityWarnings(config)) console.warn(`[security] ${warning}`);
 
 // Doctor consultations: the background worker for recordings. It starts only when CONSULTATIONS_ENCRYPTION_KEY is set, and it runs no job
 // (and sends nothing to any AI service) until the privacy gate in server/consultations/gate.ts is open.

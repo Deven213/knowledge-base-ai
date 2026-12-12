@@ -7,16 +7,14 @@ export interface AnswerUIText {
   overview: string;
   sources: string;
   source: string;
-  callouts: { info: string; important: string; warning: string; critical: string; quote: string };
-  /** The clinical-note layout (see lib/clinical-note.ts). */
+  callouts: { info: string; ok: string; important: string; warning: string; critical: string; quote: string };
+  /** The answer page layout (see lib/answer-layout.ts). */
   note: {
-    clinicalSummary: string;
-    keyPoints: string;
-    /** Heading of the box that holds warnings, contraindications and red flags. */
-    caution: string;
+    /** Label of the row of section tabs at the top of a longer answer. */
+    sections: string;
     reference: string;
-    moreDetails: string;
-    hideDetails: string;
+    /** Closes the source passages that "Source passages (n)" opens. */
+    hidePassages: string;
     /** Shown instead of the answer when the documents don't contain it. */
     notEstablished: string;
     /** Shown when an answer cites nothing, so it is not presented as source-backed. */
@@ -29,7 +27,7 @@ export interface AnswerUIText {
 
 export interface AnswerLanguage {
   code: string;
-  /** Compact label for the per-response language switch (EN / हिन्दी / ગુજરાતી). */
+  /** Compact label for the per-response language switch (EN / हिं / ગુજ). */
   shortLabel: string;
   ui: AnswerUIText;
   /** English name, shown in the selector. */
@@ -55,14 +53,11 @@ export const LANGUAGES: readonly AnswerLanguage[] = [
       overview: "Overview",
       sources: "Sources",
       source: "Source",
-      callouts: { info: "Note", important: "Important", warning: "Warning", critical: "Red flag", quote: "What to say" },
+      callouts: { info: "Note", ok: "Expected", important: "Important", warning: "Warning", critical: "Red flag", quote: "What to say" },
       note: {
-        clinicalSummary: "Clinical summary",
-        keyPoints: "Key points",
-        caution: "Important / Caution",
+        sections: "Sections",
         reference: "Reference",
-        moreDetails: "More details",
-        hideDetails: "Hide details",
+        hidePassages: "Hide source passages",
         notEstablished: "Not established by your documents",
         noSourceCited: "No source is cited for this answer. Verify it before relying on it.",
         sourcePassages: "Source passages",
@@ -79,19 +74,16 @@ export const LANGUAGES: readonly AnswerLanguage[] = [
   },
   {
     code: "hi",
-    shortLabel: "हिन्दी",
+    shortLabel: "हिं",
     ui: {
       overview: "सारांश",
       sources: "स्रोत",
       source: "स्रोत",
-      callouts: { info: "जानकारी", important: "महत्वपूर्ण", warning: "चेतावनी", critical: "गंभीर चेतावनी", quote: "क्या कहें" },
+      callouts: { info: "जानकारी", ok: "अपेक्षित", important: "महत्वपूर्ण", warning: "चेतावनी", critical: "गंभीर चेतावनी", quote: "क्या कहें" },
       note: {
-        clinicalSummary: "नैदानिक सारांश",
-        keyPoints: "मुख्य बिंदु",
-        caution: "महत्वपूर्ण / सावधानी",
+        sections: "विभाग",
         reference: "संदर्भ",
-        moreDetails: "अधिक विवरण",
-        hideDetails: "विवरण छिपाएँ",
+        hidePassages: "स्रोत अंश छिपाएँ",
         notEstablished: "आपके दस्तावेज़ों में यह स्थापित नहीं है",
         noSourceCited: "इस उत्तर में कोई स्रोत उद्धृत नहीं है। भरोसा करने से पहले इसकी पुष्टि करें।",
         sourcePassages: "स्रोत अंश",
@@ -108,19 +100,16 @@ export const LANGUAGES: readonly AnswerLanguage[] = [
   },
   {
     code: "gu",
-    shortLabel: "ગુજરાતી",
+    shortLabel: "ગુજ",
     ui: {
       overview: "સારાંશ",
       sources: "સ્રોતો",
       source: "સ્રોત",
-      callouts: { info: "માહિતી", important: "મહત્વપૂર્ણ", warning: "ચેતવણી", critical: "ગંભીર ચેતવણી", quote: "શું કહેવું" },
+      callouts: { info: "માહિતી", ok: "અપેક્ષિત", important: "મહત્વપૂર્ણ", warning: "ચેતવણી", critical: "ગંભીર ચેતવણી", quote: "શું કહેવું" },
       note: {
-        clinicalSummary: "ક્લિનિકલ સારાંશ",
-        keyPoints: "મુખ્ય મુદ્દાઓ",
-        caution: "મહત્વપૂર્ણ / સાવચેતી",
+        sections: "વિભાગો",
         reference: "સંદર્ભ",
-        moreDetails: "વધુ વિગતો",
-        hideDetails: "વિગતો છુપાવો",
+        hidePassages: "સ્રોત ફકરા છુપાવો",
         notEstablished: "તમારા દસ્તાવેજોમાં આ સ્થાપિત નથી",
         noSourceCited: "આ જવાબમાં કોઈ સ્રોત ટાંકેલ નથી. આધાર રાખતા પહેલાં તેની ચકાસણી કરો.",
         sourcePassages: "સ્રોત ફકરા",

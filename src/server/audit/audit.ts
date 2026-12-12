@@ -36,6 +36,14 @@ export const AUDIT_ACTIONS = [
   "auth.invitation.accept",
   // A person replacing their password (including the mandatory change of a temporary one).
   "auth.password.change",
+  // Two-step verification. Never a secret or a code in the record; a recovery code being USED is recorded (it is the lost-phone path).
+  "auth.mfa.enable",
+  "auth.mfa.disable",
+  "auth.mfa.recovery_codes.regenerate",
+  "auth.mfa.recovery_code.use",
+  "auth.mfa.verify_failed",
+  // The Super Admin removing someone's two-step verification because they lost their phone and their recovery codes.
+  "platform.user.mfa_reset",
   // Customer Admin changes inside their own workspace.
   "org.invitation.create",
   "org.invitation.revoke",

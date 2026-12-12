@@ -2,17 +2,13 @@
 
 import { useEffect, type ReactNode } from "react";
 import { AlertTriangle } from "lucide-react";
-import { Alert, Badge, Spinner } from "@/components/ui";
+import { Alert, Badge, Skeleton } from "@/components/ui";
 import type { SegmentLanguage, Speaker, TranscriptDTO } from "@/lib/consultations";
 import { isMockTranscript, mmss } from "./status";
 
 const SPEAKER_LABEL: Record<Speaker, string> = { doctor: "Doctor", patient: "Patient", other: "Other", unknown: "Unknown speaker" };
-const SPEAKER_STYLE: Record<Speaker, string> = {
-  doctor: "bg-blue-50 text-blue-700 ring-blue-600/15",
-  patient: "bg-emerald-50 text-emerald-700 ring-emerald-600/15",
-  other: "bg-violet-50 text-violet-700 ring-violet-600/15",
-  unknown: "bg-slate-100 text-slate-600 ring-slate-500/15",
-};
+/** Who is speaking is always written out; colour only helps to tell the doctor's lines from the rest (never the only cue). */
+const SPEAKER_TONE: Record<Speaker, "blue" | "slate"> = { doctor: "blue", patient: "slate", other: "slate", unknown: "slate" };
 /** The language of a line, so the browser picks the right font for Gujarati and Devanagari. A line that mixes languages is left unlabelled. */
 const LANG_ATTR: Partial<Record<SegmentLanguage, string>> = { en: "en", hi: "hi", gu: "gu" };
 
@@ -55,16 +51,24 @@ export function TranscriptPanel({
     <section aria-label="Transcript" className="card flex min-h-0 flex-col lg:overflow-hidden">
       <div className="shrink-0 space-y-3 border-b border-slate-100 px-4 py-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <h2 className="font-semibold text-slate-900">Transcript and recording</h2>
+          <h2 className="text-[15px] font-semibold text-slate-900">Transcript and recording</h2>
           {mock && <Badge tone="amber">Test data</Badge>}
         </div>
         {player}
       </div>
       <div className="min-h-0 flex-1 space-y-2 overflow-y-auto px-4 py-3">
         {!transcript && !error && (
-          <p className="flex items-center gap-2 text-sm text-slate-500" role="status">
-            <Spinner /> Loading the transcript…
-          </p>
+          // The shape of the lines that are coming (a speaker tag, then the words), so nothing jumps when they arrive.
+          <div role="status" aria-busy="true" className="space-y-2">
+            <span className="sr-only">Loading the transcript…</span>
+            {[0, 1, 2].map((i) => (
+              <div key={i} className="space-y-2 rounded-lg bg-slate-50 px-3 py-2.5">
+                <Skeleton className="h-4 w-20 rounded-full" />
+                <Skeleton className="h-4 w-full" />
+                <Skeleton className="h-4 w-2/3" />
+              </div>
+            ))}
+          </div>
         )}
         {!transcript && error && (
           <div className="space-y-2">
@@ -87,7 +91,7 @@ function TranscriptLines({ transcript, highlight, onSeek }: { transcript: Transc
   const hasTimes = segments.some((s) => s.startMs !== undefined);
   return (
     <>
-      {speakerLabels === "inferred" && <p className="text-xs text-amber-800">The speakers were worked out from the conversation, not detected from their voices. Check who said what where it matters.</p>}
+      {speakerLabels === "inferred" && <p className="text-xs text-amber-700">The speakers were worked out from the conversation, not detected from their voices. Check who said what where it matters.</p>}
       {!hasTimes && <p className="text-xs text-slate-500">These lines have no times, so they cannot jump to a point in the recording. Use the player to listen.</p>}
       <ol className="space-y-2">
         {segments.map((s, i) => {
@@ -96,13 +100,13 @@ function TranscriptLines({ transcript, highlight, onSeek }: { transcript: Transc
           return (
             <li key={n} id={`segment-${n}`} className={`rounded-lg px-3 py-2 text-sm ${picked ? "bg-yellow-50 ring-2 ring-yellow-300" : s.uncertain ? "bg-amber-50" : "bg-slate-50"}`}>
               <div className="mb-1 flex flex-wrap items-center gap-2">
-                <span className="text-xs font-semibold text-slate-400 tabular-nums">[{n}]</span>
-                <span className={`inline-flex rounded-full px-2 py-0.5 text-xs font-medium ring-1 ring-inset ${SPEAKER_STYLE[s.speaker]}`}>{SPEAKER_LABEL[s.speaker]}</span>
+                <span className="text-xs font-semibold text-slate-500 tabular-nums">[{n}]</span>
+                <Badge tone={SPEAKER_TONE[s.speaker]}>{SPEAKER_LABEL[s.speaker]}</Badge>
                 {s.startMs !== undefined && onSeek && (
                   <button
                     type="button"
                     onClick={() => onSeek(s.startMs!)}
-                    className="rounded bg-white px-1.5 py-0.5 text-xs font-medium text-slate-600 tabular-nums ring-1 ring-slate-200 ring-inset hover:bg-slate-100"
+                    className="inline-flex min-h-9 min-w-9 items-center justify-center rounded bg-white px-2 text-xs font-medium text-slate-600 tabular-nums ring-1 ring-slate-200 ring-inset hover:bg-slate-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-500"
                     aria-label={`Go to ${mmss(s.startMs)} in the recording`}
                   >
                     {mmss(s.startMs)}
@@ -110,7 +114,7 @@ function TranscriptLines({ transcript, highlight, onSeek }: { transcript: Transc
                 )}
                 {s.uncertain && (
                   <span className="inline-flex items-center gap-1 text-xs font-medium text-amber-700">
-                    <AlertTriangle className="h-3 w-3" /> Not clearly heard
+                    <AlertTriangle className="h-3 w-3" aria-hidden /> Not clearly heard
                   </span>
                 )}
               </div>

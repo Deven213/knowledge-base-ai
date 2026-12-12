@@ -369,7 +369,7 @@ export function Composer({
             e.preventDefault();
             if (canSend) onSend();
           }}
-          className="rounded-3xl border border-slate-200 bg-white shadow-sm transition-shadow focus-within:border-slate-300 focus-within:shadow-md"
+          className="rounded-3xl border border-slate-200 bg-white transition-colors focus-within:border-brand-500 focus-within:ring-2 focus-within:ring-brand-500/15"
         >
           {attachments.items.length > 0 && (
             <div className="flex flex-wrap gap-3 px-3 pt-3" aria-label="Attachments">

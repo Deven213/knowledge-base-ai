@@ -133,4 +133,4 @@ export const POST = withTenant("chat", async (request, tenant) => {
     }
     return internalError("POST /api/ask", err);
   }
-});
+}, { rateLimit: "ask" });

@@ -159,19 +159,59 @@ export class AuthService {
   deleteSessionsOfUser(userId: string): void {
     this.db.prepare(`DELETE FROM auth_sessions WHERE user_id = ?`).run(userId);
   }
+
+  /** Ends every sign-in of the account except the one holding `keepToken` (null/unknown = ends them all). */
+  deleteOtherSessionsOfUser(userId: string, keepToken: string | null | undefined): void {
+    if (isWellFormedToken(keepToken)) this.db.prepare(`DELETE FROM auth_sessions WHERE user_id = ? AND token_hash != ?`).run(userId, hashSessionToken(keepToken));
+    else this.deleteSessionsOfUser(userId);
+  }
 }
 
 export function getAuth(): AuthService {
   return new AuthService(getDb(), getConfig());
 }
 
-export function sessionCookie(token: string, expiresAt: Date) {
+/** A host that only this computer or its own network can reach: where a production build is being tried out, not served to customers. */
+function isLocalHost(host: string): boolean {
+  const h = host.toLowerCase().replace(/^\[|\]$/g, "");
+  return (
+    h === "localhost" || h.endsWith(".localhost") || h === "::1" || /^127\./.test(h) || /^10\./.test(h) || /^192\.168\./.test(h) || /^172\.(1[6-9]|2\d|3[01])\./.test(h)
+  );
+}
+
+function hostnameOf(url: string): string {
+  try {
+    return new URL(url).hostname;
+  } catch {
+    return "";
+  }
+}
+
+/**
+ * Whether the session cookie must carry the Secure attribute (browsers then never send it over plain http).
+ * Yes when the app's public address is https (APP_BASE_URL), and also in a production build served on any real host even if
+ * APP_BASE_URL was left at its default: a forgotten setting must not downgrade the cookie. Development, tests, and a production
+ * build tried out on this computer or its own network over http stay non-Secure, or nobody could sign in there.
+ */
+export function cookieIsSecure(baseUrl: string, requestUrl?: string, nodeEnv: string | undefined = process.env.NODE_ENV): boolean {
+  if (baseUrl.startsWith("https://") || requestUrl?.startsWith("https://")) return true;
+  if (nodeEnv !== "production") return false;
+  return !isLocalHost(hostnameOf(requestUrl ?? baseUrl));
+}
+
+/**
+ * The session cookie. HttpOnly (scripts can't read it), SameSite=Lax (not Strict on purpose: the Google Drive / OneDrive
+ * connection returns to this site by a cross-site redirect that must still arrive signed in; state-changing requests are
+ * protected separately by the cross-site check in withTenant), path "/", expiring with the server-side session.
+ * The name is unchanged so every sign-in that already exists keeps working.
+ */
+export function sessionCookie(token: string, expiresAt: Date, request?: Request) {
   return {
     name: SESSION_COOKIE,
     value: token,
     httpOnly: true,
     sameSite: "lax" as const,
-    secure: getConfig().APP_BASE_URL.startsWith("https://"),
+    secure: cookieIsSecure(getConfig().APP_BASE_URL, request?.url),
     path: "/",
     expires: expiresAt,
   };

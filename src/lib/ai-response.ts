@@ -6,17 +6,30 @@ import type { CitationDTO } from "./types";
 // page numbers always come from retrieval (the existing citation system), never from the model.
 
 /**
- * info = blue note · important = orange caution · warning = red-orange · critical = strong red
- * (only for urgent risks the sources state) · quote = recommended wording ("What to say").
+ * info = neutral note · ok = what is normal or expected, reassurance (green) · important = caution · warning = stated warning
+ * (red) · critical = urgent red flag the sources state (strong red) · quote = recommended wording ("What to say", orange).
  */
-export const CALLOUT_TYPES = ["info", "important", "warning", "critical", "quote"] as const;
+export const CALLOUT_TYPES = ["info", "ok", "important", "warning", "critical", "quote"] as const;
 export type CalloutType = (typeof CALLOUT_TYPES)[number];
 
 /** How a whole section reads: normal information, steps/instructions, a caution, or a critical warning. */
 export const SECTION_KINDS = ["info", "instruction", "warning", "critical"] as const;
 export type SectionKind = (typeof SECTION_KINDS)[number];
 
+/**
+ * How a section's bullets are shown: as a plain list (the default, steps when `numbered`), or as "questions" (a list of
+ * things to ask or check, each in its own row with a question mark).
+ */
+export const SECTION_DISPLAYS = ["list", "questions"] as const;
+export type SectionDisplay = (typeof SECTION_DISPLAYS)[number];
+
 const text = (max: number) => z.string().trim().max(max);
+
+/** One side of a comparison: the thing compared (a drug, a form, an option) and what the sources say about it. */
+export const aiGroupSchema = z.object({
+  label: text(120).min(1),
+  bullets: z.array(text(1000).min(1)).min(1).max(12),
+});
 
 export const aiResponseSectionSchema = z.object({
   title: text(200).min(1),
@@ -28,6 +41,10 @@ export const aiResponseSectionSchema = z.object({
   bullets: z.array(text(1000).min(1)).max(25).optional(),
   /** Bullets are ordered steps. */
   numbered: z.boolean().optional(),
+  /** Missing = "list". "questions" shows the bullets as questions to ask or checks to make. */
+  display: z.enum(SECTION_DISPLAYS).optional(),
+  /** A side-by-side comparison: 2 to 4 things, each with its own points. Shown as cards next to each other. */
+  groups: z.array(aiGroupSchema).min(2).max(4).optional(),
   table: z
     .object({ headers: z.array(text(120)).min(1).max(6), rows: z.array(z.array(text(500))).min(1).max(20) })
     .optional(),
@@ -60,6 +77,7 @@ export const aiResponseSchema = z.object({
 });
 
 export type AIResponseSection = z.infer<typeof aiResponseSectionSchema>;
+export type AIGroup = z.infer<typeof aiGroupSchema>;
 export type AISource = z.infer<typeof aiSourceSchema>;
 export type AIResponse = z.infer<typeof aiResponseSchema>;
 

@@ -196,7 +196,7 @@ export const RecordingPlayer = forwardRef<RecordingPlayerHandle, { src: string; 
         </button>
         <input
           type="range"
-          className="h-2 min-w-0 flex-1 cursor-pointer accent-slate-800 disabled:cursor-not-allowed"
+          className="h-9 min-w-0 flex-1 cursor-pointer accent-brand-600 disabled:cursor-not-allowed"
           aria-label="Position in the recording"
           aria-valuetext={`${mmss(shown * 1000)}${total === null ? "" : ` of ${mmss(total * 1000)}`}`}
           min={0}
@@ -219,8 +219,8 @@ export const RecordingPlayer = forwardRef<RecordingPlayerHandle, { src: string; 
         {phase === "loading" && <span className="text-slate-500">Loading the recording…</span>}
         {failed && (
           <span className="flex flex-wrap items-center gap-2 text-red-700">
-            <AlertTriangle className="h-3.5 w-3.5" /> {error}
-            <button type="button" className="font-medium underline" onClick={retry}>
+            <AlertTriangle className="h-3.5 w-3.5" aria-hidden /> {error}
+            <button type="button" className="font-medium underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-500" onClick={retry}>
               Try again
             </button>
           </span>
@@ -232,7 +232,7 @@ export const RecordingPlayer = forwardRef<RecordingPlayerHandle, { src: string; 
 
 function Notice({ children }: { children: React.ReactNode }) {
   return (
-    <p role="status" className="rounded-lg bg-slate-50 px-3 py-2 text-sm text-slate-600">
+    <p role="status" className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-sm text-slate-600">
       {children}
     </p>
   );

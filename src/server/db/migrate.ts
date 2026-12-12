@@ -627,6 +627,49 @@ const MIGRATIONS: string[] = [
     WHEN OLD.approved_at IS NOT NULL
     BEGIN SELECT RAISE(ABORT, 'an approved note version is final'); END;
   `,
+
+  /* 16: two-step verification (an authenticator-app code at sign-in, with recovery codes) and a gentle password reminder.
+     Purely additive: three new tables and one nullable column; no row is changed, moved or deleted, and no password hash,
+     session or cookie is touched, so every existing account and every open sign-in keeps working exactly as before. Nobody
+     has two-step verification until they turn it on themselves.
+       - user_mfa: one row per person who has started setting it up. The authenticator secret is stored ONLY sealed
+         (AES-256-GCM, server/auth/mfa-crypto.ts); 'pending' until the person proves they can generate a code, then 'enabled'.
+         last_used_step remembers the newest 30-second step already accepted, so a code can't be replayed.
+       - mfa_recovery_codes: single-use codes for a lost phone, stored as keyed hashes (never the code itself).
+       - mfa_challenges: the short-lived step between "password was right" and "code was right"; no session exists yet.
+       - users.password_policy_ok: NULL = not checked yet, 1 = meets the current rule, 0 = chosen under an older, weaker rule.
+         Only used to show the person a reminder to choose a stronger password; it never blocks a sign-in. */ `
+  ALTER TABLE users ADD COLUMN password_policy_ok INTEGER CHECK (password_policy_ok IN (0, 1));
+
+  CREATE TABLE user_mfa (
+    user_id        TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+    secret_sealed  BLOB NOT NULL,
+    status         TEXT NOT NULL CHECK (status IN ('pending','enabled')),
+    last_used_step INTEGER NOT NULL DEFAULT 0,
+    created_at     TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+    enabled_at     TEXT,
+    CHECK ((status = 'enabled') = (enabled_at IS NOT NULL))
+  );
+
+  CREATE TABLE mfa_recovery_codes (
+    user_id    TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    code_hash  TEXT NOT NULL,
+    created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+    used_at    TEXT,
+    PRIMARY KEY (user_id, code_hash)
+  );
+
+  CREATE TABLE mfa_challenges (
+    token_hash TEXT PRIMARY KEY,
+    user_id    TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    org_id     TEXT NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
+    redirect   TEXT,
+    attempts   INTEGER NOT NULL DEFAULT 0,
+    expires_at TEXT NOT NULL,
+    created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+  );
+  CREATE INDEX idx_mfa_challenges_expires ON mfa_challenges(expires_at);
+  `,
 ];
 
 export const MIGRATION_COUNT = MIGRATIONS.length;

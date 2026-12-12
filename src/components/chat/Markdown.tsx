@@ -1,10 +1,12 @@
 "use client";
 
 import { Fragment, type ReactNode } from "react";
+import { splitCodeFences } from "@/lib/code-fences";
+import { CodeBlock } from "./answer/CodeBlock";
 
 /**
  * Minimal, safe Markdown for model answers: paragraphs, bullet/numbered lists,
- * headings, **bold**, *italic*, `code`, and [n] citation markers. No raw HTML is ever rendered.
+ * headings, **bold**, *italic*, `code`, fenced code blocks and [n] citation markers. No raw HTML is ever rendered.
  */
 
 // **bold** first, then *italic* (the asterisks must hug the text, so "5 * 3 * 2" stays as typed), code, and [n] markers.
@@ -27,20 +29,20 @@ interface InlineOptions {
   /** Short visible label for a citation (e.g. "p. 6") instead of its number. */
   labelFor?: (n: number) => string;
   /**
-   * The text sits in an italic block (the clinical note). Values and drug names in **bold** then stand upright, and
+   * The text sits in an italic block (a "what to say" quote). Values and drug names in **bold** then stand upright, and
    * *emphasis* reverts to upright too (the usual typographic rule), so they stay easy to find.
    */
   italicContext?: boolean;
 }
 
-const CITATION_STYLE = "bg-brand-50 text-brand-700 ring-1 ring-brand-500/30 hover:bg-brand-100";
+const CITATION_STYLE = "bg-ans-orange-lt text-ans-orange-ink ring-1 ring-ans-orange/30 hover:bg-ans-orange/20";
 
 function renderInline(text: string, maxCitation: number, onCite: (n: number) => void, opts: InlineOptions = {}): ReactNode[] {
   const { titleFor, labelFor, italicContext = false } = opts;
   return text.split(INLINE).map((part, i) => {
     if (part.startsWith("**") && part.endsWith("**") && part.length > 4) {
       return (
-        <strong key={i} className={italicContext ? "font-semibold text-slate-950 not-italic" : "font-semibold"}>
+        <strong key={i} className={italicContext ? "font-semibold text-ans-heading not-italic" : "font-semibold text-ans-heading"}>
           {part.slice(2, -2)}
         </strong>
       );
@@ -52,7 +54,11 @@ function renderInline(text: string, maxCitation: number, onCite: (n: number) => 
         </em>
       );
     }
-    if (part.startsWith("`") && part.endsWith("`") && part.length > 2) return <code key={i}>{part.slice(1, -1)}</code>;
+    if (part.startsWith("`") && part.endsWith("`") && part.length > 2) return (
+        <code key={i} className="kb-inline-code">
+          {part.slice(1, -1)}
+        </code>
+      );
     if (/^\[\d/.test(part)) {
       const nums = citationNumbers(part, maxCitation);
       if (nums.length === 0) return <Fragment key={i}>{part}</Fragment>;
@@ -112,6 +118,20 @@ function parseBlocks(markdown: string): Block[] {
 export function Markdown({ text, maxCitation, onCite }: { text: string; maxCitation: number; onCite: (n: number) => void }) {
   return (
     <div className="prose-answer text-[15px] leading-relaxed">
+      {splitCodeFences(text).map((part, k) =>
+        part.type === "code" ? (
+          <CodeBlock key={k} code={part.code} language={part.language || undefined} />
+        ) : (
+          <MarkdownBlocks key={k} text={part.text} maxCitation={maxCitation} onCite={onCite} />
+        ),
+      )}
+    </div>
+  );
+}
+
+function MarkdownBlocks({ text, maxCitation, onCite }: { text: string; maxCitation: number; onCite: (n: number) => void }) {
+  return (
+    <>
       {parseBlocks(text).map((block, i) => {
         switch (block.type) {
           case "h":
@@ -140,7 +160,7 @@ export function Markdown({ text, maxCitation, onCite }: { text: string; maxCitat
             );
         }
       })}
-    </div>
+    </>
   );
 }
 

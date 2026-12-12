@@ -15,4 +15,4 @@ export const POST = withTenant<Params>("consultations:use", async (request, tena
     audit("consultation.retry", id);
     return NextResponse.json({ consultation: services.consultations.detail(id, gate) }, { headers: { "Cache-Control": "no-store" } });
   });
-});
+}, { rateLimit: "consultation" });

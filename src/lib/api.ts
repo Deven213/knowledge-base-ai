@@ -15,6 +15,7 @@ import type {
   MemberDTO,
   OrgRole,
   MessageDTO,
+  MfaStatusDTO,
   PlatformOrganizationDetailDTO,
   PlatformOrganizationDTO,
   ProviderId,
@@ -69,6 +70,56 @@ async function request<T>(url: string, init?: RequestInit, options: { keepPage?:
   return body as T;
 }
 
+/**
+ * One document upload with real byte progress. `fetch` cannot report how much of a request body has been sent, so this uses
+ * XMLHttpRequest. It posts the same form to the same route as `api.uploadDocument` and handles the response exactly as `request()`
+ * does (sign-in redirect, temporary-password redirect, a 422 that still carries the failed document, the server's own error text).
+ * `onProgress` receives a whole percentage of bytes sent; 100 means the file has reached the server, which then reads and indexes it
+ * before it answers, so the caller shows "Processing" from that point.
+ */
+function uploadWithProgress(file: File, onProgress: (percent: number) => void): Promise<{ document: DocumentDTO | null }> {
+  return new Promise((resolve, reject) => {
+    const form = new FormData();
+    form.append("file", file);
+    const xhr = new XMLHttpRequest();
+    xhr.open("POST", "/api/documents");
+    xhr.responseType = "text";
+    xhr.upload.onprogress = (event) => {
+      if (event.lengthComputable && event.total > 0) onProgress(Math.min(100, Math.floor((event.loaded / event.total) * 100)));
+    };
+    xhr.upload.onload = () => onProgress(100);
+    xhr.onerror = () => reject(new Error("Could not reach the server."));
+    xhr.onabort = () => reject(new Error("Could not reach the server."));
+    xhr.ontimeout = () => reject(new Error("Could not reach the server."));
+    xhr.onload = () => {
+      type UploadBody = { document: DocumentDTO | null; error?: string; code?: string };
+      let body: UploadBody | null = null;
+      try {
+        body = JSON.parse(xhr.responseText) as UploadBody | null;
+      } catch {
+        body = null;
+      }
+      if (xhr.status >= 200 && xhr.status < 300) {
+        resolve((body ?? { document: null }) as { document: DocumentDTO | null });
+        return;
+      }
+      if (xhr.status === 401 && body?.code === "unauthenticated" && typeof window !== "undefined") {
+        window.location.assign(loginUrlFor(`${window.location.pathname}${window.location.search}`));
+      }
+      if (xhr.status === 403 && body?.code === "password_change_required" && typeof window !== "undefined") {
+        window.location.assign(PASSWORD_CHANGE_PATH);
+      }
+      // Upload failures return the failed document along with a 422.
+      if (xhr.status === 422 && body && "document" in body) {
+        resolve(body);
+        return;
+      }
+      reject(new ApiError(body?.error ?? `Request failed (${xhr.status})`, xhr.status, body?.code));
+    };
+    xhr.send(form);
+  });
+}
+
 const json = (method: string, data: unknown): RequestInit => ({
   method,
   headers: { "Content-Type": "application/json" },
@@ -86,6 +137,10 @@ export const api = {
     );
   },
 
+  /** Like `uploadDocument`, but reports how much of the file has been sent (0–100); the Upload dialog shows it. */
+  uploadDocumentWithProgress: (file: File, onProgress: (percent: number) => void) =>
+    uploadWithProgress(file, onProgress).then((r) => r.document),
+
   deleteDocument: (id: string) => request<void>(`/api/documents/${encodeURIComponent(id)}`, { method: "DELETE" }),
 
   /** Removes every failed document on the server (the server decides which rows are failed). */
@@ -97,6 +152,13 @@ export const api = {
 
   /** Chooses a new password (the one thing allowed while a temporary password is still in use). */
   changePassword: (input: { currentPassword: string; newPassword: string }) => request<{ changed: true; redirect: string }>("/api/auth/change-password", json("POST", input)),
+
+  // Two-step verification (the person's own security page).
+  mfaStatus: () => request<MfaStatusDTO>("/api/auth/mfa"),
+  mfaSetup: (currentPassword: string) => request<{ secret: string; otpauthUri: string }>("/api/auth/mfa/setup", json("POST", { currentPassword })),
+  mfaEnable: (code: string) => request<{ enabled: true; recoveryCodes: string[] }>("/api/auth/mfa/enable", json("POST", { code })),
+  mfaNewRecoveryCodes: (input: { currentPassword: string; code: string }) => request<{ recoveryCodes: string[] }>("/api/auth/mfa/recovery-codes", json("POST", input)),
+  mfaDisable: (input: { currentPassword: string; code: string }) => request<{ enabled: false }>("/api/auth/mfa/disable", json("POST", input)),
 
   switchWorkspace: (orgId: string) => request<SessionDTO>("/api/auth/switch-org", json("POST", { orgId })),
 

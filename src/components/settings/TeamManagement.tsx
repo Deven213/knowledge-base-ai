@@ -1,11 +1,13 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { Check, Copy, Trash2, UserPlus } from "lucide-react";
+import { Check, Copy, Lock, Mail, Trash2, UserPlus } from "lucide-react";
 import { api } from "@/lib/api";
 import type { CreatedInvitationDTO, InvitationDTO, MemberDTO, OrgRole, SessionDTO } from "@/lib/types";
 import { canChangeRole, invitableRoles, ROLES } from "@/server/authz/permissions";
-import { Alert, Badge, formatDate, Spinner } from "../ui";
+import { ConfirmDialog } from "../ConfirmDialog";
+import { Alert, Badge, EmptyState, Field, formatDate, SectionCard, Spinner } from "../ui";
+import { ResponsiveTable, RowsSkeleton, type TableColumn } from "./ResponsiveTable";
 
 const ROLE_LABEL: Record<OrgRole, string> = { owner: "Owner", admin: "Administrator", member: "Member", doctor: "Doctor", viewer: "Viewer" };
 const ROLE_HELP: Record<OrgRole, string> = {
@@ -15,6 +17,35 @@ const ROLE_HELP: Record<OrgRole, string> = {
   doctor: "Records consultations and reviews their own clinical notes. Nobody else can open them.",
   viewer: "Chats and reads documents.",
 };
+const INVITATION_STATUS: Record<InvitationDTO["status"], { label: string; tone: "amber" | "green" | "slate" }> = {
+  pending: { label: "Pending", tone: "amber" },
+  accepted: { label: "Accepted", tone: "green" },
+  revoked: { label: "Revoked", tone: "slate" },
+  expired: { label: "Expired", tone: "slate" },
+};
+/** The most invitations listed: older ones are history, not something to act on. */
+const MAX_INVITATIONS = 20;
+
+/** Who a row is about: the name (or the email when there is none), the email under it, and a "You" mark on your own row. */
+function Person({ member, you }: { member: MemberDTO; you: boolean }) {
+  const name = member.displayName || member.email;
+  return (
+    <div className="min-w-0">
+      <p className="flex min-w-0 items-center gap-2 text-sm font-medium text-slate-900">
+        <span className="truncate" title={name}>
+          {name}
+        </span>
+        {you && <Badge tone="blue">You</Badge>}
+        {member.status === "disabled" && <Badge tone="red">Disabled</Badge>}
+      </p>
+      {member.displayName && (
+        <p className="truncate text-xs text-slate-500" title={member.email}>
+          {member.email}
+        </p>
+      )}
+    </div>
+  );
+}
 
 /**
  * People and invitations of the current workspace. Everything shown is for the signed-in person's own
@@ -31,6 +62,8 @@ export function TeamManagement() {
   const [copied, setCopied] = useState(false);
   const [email, setEmail] = useState("");
   const [role, setRole] = useState<Exclude<OrgRole, "owner">>("member");
+  /** The person whose removal is waiting for the administrator's confirmation. */
+  const [removing, setRemoving] = useState<MemberDTO | null>(null);
 
   const actorRole = session?.organization.role;
   const canManage = !!session?.permissions.includes("members:manage");
@@ -90,159 +123,265 @@ export function TeamManagement() {
       await navigator.clipboard.writeText(url);
       setCopied(true);
     } catch {
-      setCopied(false);
+      setCopied(false); // the field is selectable, so the link can still be copied by hand
     }
   }
 
+  // Nothing can be shown without knowing who is asking: say what went wrong rather than wait for ever.
+  if (!session && error) return <Alert>{error}</Alert>;
   if (members === null || !session) {
     return (
-      <div className="flex justify-center py-14 text-slate-400">
-        <Spinner className="h-6 w-6" />
-      </div>
+      <SectionCard title="People" flush>
+        <RowsSkeleton label="Loading the team…" />
+      </SectionCard>
     );
   }
 
   if (!canManage) {
     return (
-      <section className="card p-5">
-        <h2 className="font-semibold text-slate-800">Team</h2>
-        <p className="mt-1 text-sm text-slate-600">
-          You are {ROLE_LABEL[session.organization.role].toLowerCase()} in <strong>{session.organization.name}</strong>. Only administrators and owners can manage the team.
-        </p>
-        {error && <div className="mt-3"><Alert>{error}</Alert></div>}
-      </section>
+      <div className="space-y-4">
+        {error && <Alert>{error}</Alert>}
+        <section className="card">
+          <EmptyState icon={Lock} title="Only administrators manage the team">
+            Your role in <strong>{session.organization.name}</strong> is {ROLE_LABEL[session.organization.role].toLowerCase()}. Only administrators and owners can manage the team. Ask one of them if someone should be added or
+            changed.
+          </EmptyState>
+        </section>
+      </div>
     );
   }
 
   const myRole = actorRole!;
+  const orgName = session.organization.name;
   const ownerCount = members.filter((m) => m.role === "owner").length;
   // The server refuses to demote or remove the last owner, so don't offer it.
   const isLastOwner = (m: MemberDTO) => m.role === "owner" && ownerCount <= 1;
   const assignable = (target: MemberDTO) => (isLastOwner(target) ? [] : ROLES.filter((r) => canChangeRole(myRole, target.role, r)));
-  const pending = invitations.filter((i) => i.status === "pending");
+  const canRemove = (m: MemberDTO) => !isLastOwner(m) && canChangeRole(myRole, m.role, null);
+
+  /** The role control of a row: a menu when this person may change it, otherwise a plain badge (with the reason for the last owner). */
+  const roleControl = (m: MemberDTO) => {
+    const options = assignable(m);
+    if (options.length === 0) {
+      return (
+        <span title={isLastOwner(m) ? "A workspace always needs an owner. Make someone else an owner first." : undefined} className="inline-flex">
+          <Badge tone="slate">{ROLE_LABEL[m.role]}</Badge>
+        </span>
+      );
+    }
+    return (
+      <select
+        className="input w-full text-sm sm:w-44"
+        aria-label={`Role of ${m.email}`}
+        value={m.role}
+        disabled={busy !== null}
+        onChange={(e) => void run(`role-${m.userId}`, async () => setMembers(await api.changeMemberRole(m.userId, e.target.value as OrgRole)))}
+      >
+        {options.map((r) => (
+          <option key={r} value={r}>
+            {ROLE_LABEL[r]}
+          </option>
+        ))}
+      </select>
+    );
+  };
+
+  const removeButton = (m: MemberDTO, withLabel: boolean) =>
+    canRemove(m) ? (
+      <button
+        type="button"
+        className={`btn btn-ghost text-slate-500 hover:text-red-700 ${withLabel ? "btn-sm" : "p-2.5"}`}
+        aria-label={`Remove ${m.email}`}
+        disabled={busy !== null}
+        onClick={() => setRemoving(m)}
+      >
+        <Trash2 className="h-4 w-4" aria-hidden /> {withLabel && "Remove"}
+      </button>
+    ) : null;
+
+  const memberColumns: TableColumn<MemberDTO>[] = [
+    { id: "person", header: "Person", className: "max-w-0 w-2/5", cell: (m) => <Person member={m} you={m.userId === session.user.id} /> },
+    { id: "role", header: "Role", cell: roleControl },
+    { id: "joined", header: "Joined", className: "whitespace-nowrap text-slate-500", cell: (m) => formatDate(m.joinedAt) },
+    { id: "actions", header: <span className="sr-only">Actions</span>, className: "w-px text-right", cell: (m) => removeButton(m, false) },
+  ];
+
+  const invitationList = invitations.slice(0, MAX_INVITATIONS);
+  const invitationColumns: TableColumn<InvitationDTO>[] = [
+    {
+      id: "email",
+      header: "Email",
+      className: "max-w-0 w-2/5",
+      cell: (i) => (
+        <p className="truncate text-sm font-medium text-slate-900" title={i.email}>
+          {i.email}
+        </p>
+      ),
+    },
+    { id: "role", header: "Role", cell: (i) => ROLE_LABEL[i.role] },
+    {
+      id: "status",
+      header: "Status",
+      cell: (i) => (
+        <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+          <Badge tone={INVITATION_STATUS[i.status].tone}>{INVITATION_STATUS[i.status].label}</Badge>
+          {i.status === "pending" && <span className="text-xs whitespace-nowrap text-slate-500">expires {formatDate(i.expiresAt)}</span>}
+        </div>
+      ),
+    },
+    { id: "sent", header: "Invited", className: "whitespace-nowrap text-slate-500", cell: (i) => formatDate(i.createdAt) },
+    { id: "actions", header: <span className="sr-only">Actions</span>, className: "w-px text-right", cell: (i) => revokeButton(i) },
+  ];
+
+  function revokeButton(i: InvitationDTO) {
+    if (i.status !== "pending") return null;
+    return (
+      <button
+        type="button"
+        className="btn btn-outline btn-sm"
+        aria-label={`Revoke the invitation for ${i.email}`}
+        disabled={busy !== null}
+        onClick={() => void run(`revoke-${i.id}`, async () => (await api.revokeInvitation(i.id), setInvitations(await api.listInvitations())))}
+      >
+        Revoke
+      </button>
+    );
+  }
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-6">
       {error && <Alert>{error}</Alert>}
 
-      <section className="card" aria-labelledby="members-heading">
-        <div className="border-b border-slate-100 px-5 py-4">
-          <h2 id="members-heading" className="text-lg font-semibold">People in {session.organization.name}</h2>
-          <p className="text-sm text-slate-500">{members.length} member{members.length === 1 ? "" : "s"}. Documents are shared with everyone here; chats stay private to their author.</p>
-        </div>
-        <ul className="divide-y divide-slate-100">
-          {members.map((m) => {
-            const options = assignable(m);
-            const you = m.userId === session.user.id;
-            return (
-              <li key={m.userId} className="flex flex-wrap items-center gap-3 px-5 py-3">
-                <div className="min-w-0 flex-1">
-                  <p className="truncate font-medium text-slate-800">
-                    {m.displayName || m.email} {you && <Badge tone="blue">You</Badge>}
-                  </p>
-                  <p className="truncate text-xs text-slate-500">{m.email} · joined {formatDate(m.joinedAt)}</p>
-                </div>
-                {options.length > 0 ? (
-                  <label>
-                    <span className="sr-only">Role of {m.email}</span>
-                    <select
-                      className="input w-44 text-sm"
-                      value={m.role}
-                      disabled={busy !== null}
-                      onChange={(e) => void run(`role-${m.userId}`, async () => setMembers(await api.changeMemberRole(m.userId, e.target.value as OrgRole)))}
-                    >
-                      {options.map((r) => (
-                        <option key={r} value={r}>
-                          {ROLE_LABEL[r]}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-                ) : (
-                  <span title={isLastOwner(m) ? "A workspace always needs an owner. Make someone else an owner first." : undefined}>
-                    <Badge tone="slate">{ROLE_LABEL[m.role]}</Badge>
-                  </span>
-                )}
-                {!isLastOwner(m) && canChangeRole(myRole, m.role, null) && (
-                  <button
-                    type="button"
-                    className="btn btn-ghost p-2 text-slate-400 hover:text-red-600"
-                    aria-label={`Remove ${m.email}`}
-                    disabled={busy !== null}
-                    onClick={() => {
-                      if (confirm(`Remove ${m.email} from ${session.organization.name}? They lose access immediately.`)) void run(`rm-${m.userId}`, async () => setMembers(await api.removeMember(m.userId)));
-                    }}
-                  >
-                    <Trash2 className="h-4 w-4" />
-                  </button>
-                )}
-              </li>
-            );
-          })}
-        </ul>
-      </section>
+      <SectionCard
+        title={`People in ${orgName}`}
+        description={`${members.length} member${members.length === 1 ? "" : "s"}. Documents are shared with everyone here; chats stay private to their author.`}
+        flush
+      >
+        <ResponsiveTable
+          label={`Members of ${orgName}`}
+          rows={members}
+          getKey={(m) => m.userId}
+          columns={memberColumns}
+          renderCard={(m) => (
+            <div className="space-y-3">
+              <div className="flex items-start justify-between gap-3">
+                <Person member={m} you={m.userId === session.user.id} />
+                <span className="shrink-0 pt-0.5 text-xs text-slate-500">Joined {formatDate(m.joinedAt)}</span>
+              </div>
+              <div className="flex items-center justify-between gap-3">
+                <div className="min-w-0 flex-1 sm:flex-none">{roleControl(m)}</div>
+                {removeButton(m, true)}
+              </div>
+            </div>
+          )}
+        />
+      </SectionCard>
 
-      <section className="card" aria-labelledby="invite-heading">
-        <div className="border-b border-slate-100 px-5 py-4">
-          <h2 id="invite-heading" className="text-lg font-semibold">Invite someone</h2>
-          <p className="text-sm text-slate-500">Creates a single-use link for one email address. Send it to them yourself; it expires in a few days.</p>
-        </div>
-        <form onSubmit={invite} className="flex flex-wrap items-end gap-3 px-5 py-4">
-          <label className="min-w-56 flex-1">
-            <span className="label">Email address</span>
-            <input className="input" type="email" required placeholder="colleague@company.com" value={email} onChange={(e) => setEmail(e.target.value)} />
-          </label>
-          <label>
-            <span className="label">Role</span>
-            <select className="input w-44" value={role} onChange={(e) => setRole(e.target.value as Exclude<OrgRole, "owner">)}>
-              {invitableRoles(myRole).map((r) => (
-                <option key={r} value={r}>
-                  {ROLE_LABEL[r]}
-                </option>
-              ))}
-            </select>
-          </label>
-          <button type="submit" className="btn btn-dark" disabled={busy !== null}>
+      <SectionCard title="Invite someone" description="Creates a single-use link for one email address. Send it to them yourself; it expires in a few days.">
+        <form onSubmit={invite} className="space-y-4">
+          <div className="grid gap-4 sm:grid-cols-[minmax(0,1fr)_14rem]">
+            <Field label="Email address">
+              {(p) => <input className="input" type="email" required placeholder="colleague@company.com" value={email} onChange={(e) => setEmail(e.target.value)} {...p} />}
+            </Field>
+            <Field label="Role" hint={ROLE_HELP[role]}>
+              {(p) => (
+                <select className="input" value={role} onChange={(e) => setRole(e.target.value as Exclude<OrgRole, "owner">)} {...p}>
+                  {invitableRoles(myRole).map((r) => (
+                    <option key={r} value={r}>
+                      {ROLE_LABEL[r]}
+                    </option>
+                  ))}
+                </select>
+              )}
+            </Field>
+          </div>
+          <button type="submit" className="btn btn-dark w-full sm:w-auto" disabled={busy !== null}>
             {busy === "invite" ? <Spinner className="h-4 w-4" /> : <UserPlus className="h-4 w-4" />} Create invitation
           </button>
         </form>
-        <p className="px-5 pb-4 text-xs text-slate-500">{ROLE_HELP[role]}</p>
 
         {created && (
-          <div className="mx-5 mb-4 rounded-lg border border-emerald-200 bg-emerald-50 p-4" role="status">
-            <p className="text-sm font-medium text-emerald-900">Invitation for {created.invitation.email} created. Copy the link now: it is shown only once.</p>
-            <div className="mt-2 flex items-center gap-2">
-              <input className="input flex-1 font-mono text-xs" readOnly value={created.url} aria-label="Invitation link" onFocus={(e) => e.currentTarget.select()} />
-              <button type="button" className="btn btn-outline" onClick={() => void copyLink(created.url)}>
-                {copied ? <Check className="h-4 w-4" /> : <Copy className="h-4 w-4" />} {copied ? "Copied" : "Copy"}
-              </button>
-            </div>
+          <div className="mt-5">
+            <Alert tone="green">
+              <p className="font-medium">Invitation for {created.invitation.email} created. Copy the link now: it is shown only once.</p>
+              <div className="mt-2.5 flex flex-col gap-2 sm:flex-row">
+                <input className="input flex-1 font-mono text-xs" readOnly value={created.url} aria-label="Invitation link" onFocus={(e) => e.currentTarget.select()} />
+                <button type="button" className="btn btn-outline shrink-0" onClick={() => void copyLink(created.url)}>
+                  {copied ? <Check className="h-4 w-4" /> : <Copy className="h-4 w-4" />} {copied ? "Copied" : "Copy link"}
+                </button>
+              </div>
+            </Alert>
           </div>
         )}
+      </SectionCard>
 
-        {invitations.length > 0 && (
-          <ul className="divide-y divide-slate-100 border-t border-slate-100">
-            {invitations.slice(0, 20).map((i) => (
-              <li key={i.id} className="flex flex-wrap items-center gap-3 px-5 py-2.5 text-sm">
-                <span className="min-w-0 flex-1 truncate">{i.email}</span>
-                <span className="text-xs text-slate-500">{ROLE_LABEL[i.role]}</span>
-                <Badge tone={i.status === "pending" ? "amber" : i.status === "accepted" ? "green" : "slate"}>{i.status}</Badge>
-                {i.status === "pending" && (
-                  <button
-                    type="button"
-                    className="btn btn-ghost px-2 py-1 text-xs"
-                    disabled={busy !== null}
-                    onClick={() => void run(`revoke-${i.id}`, async () => (await api.revokeInvitation(i.id), setInvitations(await api.listInvitations())))}
-                  >
-                    Revoke
-                  </button>
-                )}
-              </li>
-            ))}
-          </ul>
+      <SectionCard
+        title="Invitations"
+        description="A link can be copied only when it is created. If one gets lost, revoke the invitation and invite the person again."
+        flush
+      >
+        {invitationList.length === 0 ? (
+          <div className="border-t border-slate-100">
+            <EmptyState icon={Mail} title="No invitations yet">
+              Invitations you create appear here with their status, so you can see who has joined and who hasn&apos;t.
+            </EmptyState>
+          </div>
+        ) : (
+          <>
+            <ResponsiveTable
+              label="Invitations"
+              rows={invitationList}
+              getKey={(i) => i.id}
+              columns={invitationColumns}
+              renderCard={(i) => (
+                <div className="space-y-2">
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="min-w-0">
+                      <p className="truncate text-sm font-medium text-slate-900" title={i.email}>
+                        {i.email}
+                      </p>
+                      <p className="text-xs text-slate-500">
+                        {ROLE_LABEL[i.role]} · invited {formatDate(i.createdAt)}
+                      </p>
+                    </div>
+                    <Badge tone={INVITATION_STATUS[i.status].tone}>{INVITATION_STATUS[i.status].label}</Badge>
+                  </div>
+                  {i.status === "pending" && (
+                    <div className="flex items-center justify-between gap-3">
+                      <span className="text-xs text-slate-500">Expires {formatDate(i.expiresAt)}</span>
+                      {revokeButton(i)}
+                    </div>
+                  )}
+                </div>
+              )}
+            />
+            {invitations.length > MAX_INVITATIONS && (
+              <p className="border-t border-slate-100 px-5 py-3 text-xs text-slate-500">
+                Showing the latest {MAX_INVITATIONS} of {invitations.length} invitations.
+              </p>
+            )}
+          </>
         )}
-        {pending.length === 0 && invitations.length === 0 && <p className="border-t border-slate-100 px-5 py-4 text-sm text-slate-500">No invitations yet.</p>}
-      </section>
+      </SectionCard>
+
+      {removing && (
+        <ConfirmDialog
+          key={removing.userId}
+          title={`Remove ${removing.email}?`}
+          confirmLabel="Remove from workspace"
+          tone="danger"
+          onCancel={() => setRemoving(null)}
+          onConfirm={async () => {
+            setMembers(await api.removeMember(removing.userId));
+            setRemoving(null);
+          }}
+        >
+          <p>
+            <strong>{removing.email}</strong> loses access to <strong>{orgName}</strong> immediately and is signed out of it.
+          </p>
+          <p>Their account is not deleted, and you can invite them again later.</p>
+        </ConfirmDialog>
+      )}
     </div>
   );
 }

@@ -1,56 +1,76 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { useRouter } from "next/navigation";
-import { ExternalLink, FileText, Filter, MessageSquare, Plus, Search, Trash2 } from "lucide-react";
+import { useRouter, useSearchParams } from "next/navigation";
+import { AlertTriangle, FileText, Plus, Search } from "lucide-react";
 import { ClearFailedButton } from "@/components/admin/ClearFailedButton";
 import { UploadDialog } from "@/components/admin/UploadDialog";
+import { ConfirmDialog } from "@/components/ConfirmDialog";
+import { useSession } from "@/components/dashboard/useSession";
+import { DocumentDetails } from "@/components/documents/DocumentDetails";
+import { DocumentCards, DocumentTable } from "@/components/documents/DocumentList";
+import { DocumentsSkeleton } from "@/components/documents/DocumentsSkeleton";
+import {
+  countStates,
+  filterDocuments,
+  PAGE_SIZE,
+  parseStatusParam,
+  SORT_OPTIONS,
+  sortDocuments,
+  type SortKey,
+  type StatusFilter,
+} from "@/components/documents/model";
+import { Pagination } from "@/components/documents/Pagination";
+import { StatusSummary } from "@/components/documents/StatusSummary";
+import { useIsDesktop } from "@/components/documents/useIsDesktop";
 import { useFeatures } from "@/components/features/FeatureProvider";
-import { Alert, Badge, EmptyState, formatBytes, formatDate, PageHeader, RowMenu, Spinner } from "@/components/ui";
+import { Alert, EmptyState, PageHeader, Toast } from "@/components/ui";
 import { api } from "@/lib/api";
-import { INTEGRATION_META } from "@/lib/integrations";
-import { websiteHost } from "@/lib/knowledge-scope";
 import type { ClearFailedDocumentsDTO, DocumentDTO } from "@/lib/types";
 
-type StatusFilter = "all" | "ready" | "failed" | "reindex";
-
-/** Opens Chat with this document's source selected: the document itself, its website, or its cloud drive. */
-function chatAction(doc: DocumentDTO): { label: string; href: string } | null {
-  if (doc.status !== "ready" || !doc.indexCurrent) return null;
-  if (!doc.source) return { label: "Chat with this document", href: `/chat?source=document:${doc.id}` };
-  if (doc.source.type === "website") {
-    const host = websiteHost(doc.source.url);
-    return host ? { label: `Chat with ${host}`, href: `/chat?source=website:${encodeURIComponent(host)}` } : null;
-  }
-  return { label: `Chat with ${INTEGRATION_META[doc.source.type].name}`, href: `/chat?source=${doc.source.type}` };
-}
-
-function extLabel(filename: string): string {
-  const ext = filename.split(".").pop() ?? "";
-  return ext.charAt(0).toUpperCase() + ext.slice(1).toLowerCase();
-}
-
-function StatusBadge({ doc }: { doc: DocumentDTO }) {
-  if (doc.status === "failed") return <Badge tone="red">Failed</Badge>;
-  if (doc.status === "processing") return <Badge tone="amber">Processing</Badge>;
-  if (!doc.indexCurrent) return <Badge tone="amber">Re-index needed</Badge>;
-  return <Badge tone="green">Indexed</Badge>;
-}
+type Pending = { kind: "one"; doc: DocumentDTO } | { kind: "many"; docs: DocumentDTO[] };
 
 export default function DocumentsPage() {
   const router = useRouter();
+  const params = useSearchParams();
   const features = useFeatures();
+  const { can } = useSession();
+  const desktop = useIsDesktop();
+
   const [documents, setDocuments] = useState<DocumentDTO[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [uploadOpen, setUploadOpen] = useState(false);
   const [query, setQuery] = useState("");
-  const [filter, setFilter] = useState<StatusFilter>("all");
+  const [sort, setSort] = useState<SortKey>("newest");
+  const [page, setPage] = useState(1);
+  const statusParam = params.get("status");
+  const [filter, setFilter] = useState<StatusFilter>(() => parseStatusParam(statusParam));
+  // A link to /admin/documents?status=failed while this page is already open changes the filter too.
+  const [seenStatusParam, setSeenStatusParam] = useState(statusParam);
+  if (seenStatusParam !== statusParam) {
+    setSeenStatusParam(statusParam);
+    setFilter(parseStatusParam(statusParam));
+    setPage(1);
+  }
+  const [selected, setSelected] = useState<Set<string>>(new Set());
+  const [detailsId, setDetailsId] = useState<string | null>(() => params.get("doc"));
+  const [pending, setPending] = useState<Pending | null>(null);
+  const [progress, setProgress] = useState<{ done: number; total: number } | null>(null);
+  const [toast, setToast] = useState<string | null>(null);
+  const [notice, setNotice] = useState<{ tone: "red" | "amber"; text: string; lines: string[] } | null>(null);
+
+  const canUpload = can("documents:write");
+  const canDelete = can("documents:delete");
+  const canChat = features.chat && can("chat");
 
   const refresh = useCallback(
     () =>
       api
         .listDocuments()
-        .then(setDocuments)
+        .then((docs) => {
+          setDocuments(docs);
+          setError(null);
+        })
         .catch((err: Error) => setError(err.message)),
     [],
   );
@@ -59,156 +79,298 @@ export default function DocumentsPage() {
     void refresh();
   }, [refresh]);
 
-  const visible = useMemo(() => {
-    const q = query.trim().toLowerCase();
-    return (documents ?? []).filter((d) => {
-      if (q && !d.filename.toLowerCase().includes(q)) return false;
-      if (filter === "ready") return d.status === "ready" && d.indexCurrent;
-      if (filter === "failed") return d.status === "failed";
-      if (filter === "reindex") return d.status === "ready" && !d.indexCurrent;
-      return true;
-    });
-  }, [documents, query, filter]);
+  useEffect(() => {
+    if (!toast) return;
+    const t = setTimeout(() => setToast(null), 4000);
+    return () => clearTimeout(t);
+  }, [toast]);
 
-  async function remove(doc: DocumentDTO) {
-    if (!confirm(`Delete "${doc.filename}"? Its index will be removed and it will no longer be used for answers.`)) return;
-    try {
-      await api.deleteDocument(doc.id);
-    } catch (err) {
-      setError((err as Error).message);
+  const counts = useMemo(() => countStates(documents ?? []), [documents]);
+  const visible = useMemo(() => sortDocuments(filterDocuments(documents ?? [], query, filter), sort), [documents, query, filter, sort]);
+  const pageCount = Math.max(1, Math.ceil(visible.length / PAGE_SIZE));
+  const currentPage = Math.min(page, pageCount);
+  const pageDocs = useMemo(() => visible.slice((currentPage - 1) * PAGE_SIZE, currentPage * PAGE_SIZE), [visible, currentPage]);
+  // Only rows on the page being looked at can be selected, so "Delete selected" never reaches a document that is out of sight.
+  const selectedDocs = pageDocs.filter((d) => selected.has(d.id));
+  const details = detailsId ? (documents?.find((d) => d.id === detailsId) ?? null) : null;
+  const narrowed = query.trim() !== "" || filter !== "all";
+
+  /** Changing what is listed starts again at page 1 with nothing selected. */
+  function changeView(change: () => void) {
+    change();
+    setPage(1);
+    setSelected(new Set());
+  }
+
+  function goToPage(next: number) {
+    setPage(next);
+    setSelected(new Set());
+  }
+
+  function toggle(id: string) {
+    setSelected((current) => {
+      const next = new Set(current);
+      if (!next.delete(id)) next.add(id);
+      return next;
+    });
+  }
+
+  function toggleAll(checked: boolean) {
+    setSelected(checked ? new Set(pageDocs.map((d) => d.id)) : new Set());
+  }
+
+  function forget(ids: string[]) {
+    const gone = new Set(ids);
+    setDocuments((current) => current && current.filter((d) => !gone.has(d.id)));
+    setSelected((current) => new Set([...current].filter((id) => !gone.has(id))));
+    setDetailsId((current) => (current && gone.has(current) ? null : current));
+  }
+
+  async function runDelete(target: Pending) {
+    if (target.kind === "one") {
+      await api.deleteDocument(target.doc.id); // a failure is shown inside the confirmation, which stays open
+      forget([target.doc.id]);
+      setPending(null);
+      setToast(`Deleted “${target.doc.filename}”.`);
+      void refresh();
+      return;
+    }
+    const deleted: string[] = [];
+    const failures: { doc: DocumentDTO; message: string }[] = [];
+    setProgress({ done: 0, total: target.docs.length });
+    for (const doc of target.docs) {
+      try {
+        await api.deleteDocument(doc.id);
+        deleted.push(doc.id);
+      } catch (err) {
+        failures.push({ doc, message: (err as Error).message });
+      }
+      setProgress({ done: deleted.length + failures.length, total: target.docs.length });
+    }
+    setProgress(null);
+    if (deleted.length === 0) {
+      throw new Error(`None of the ${target.docs.length} documents could be deleted. ${failures[0]?.message ?? ""}`.trim());
+    }
+    forget(deleted);
+    setPending(null);
+    if (failures.length === 0) {
+      setToast(`Deleted ${deleted.length} document${deleted.length === 1 ? "" : "s"}.`);
+    } else {
+      setNotice({
+        tone: "amber",
+        text: `Deleted ${deleted.length} of ${target.docs.length} documents. ${failures.length} could not be deleted and ${failures.length === 1 ? "is" : "are"} still selected:`,
+        lines: failures.map((f) => `${f.doc.filename}: ${f.message}`),
+      });
     }
     void refresh();
   }
 
-  // Counted over every document, not just the visible ones: the button clears all failed documents
-  // whatever the search box or status filter currently shows.
-  const failedCount = useMemo(() => (documents ?? []).filter((d) => d.status === "failed").length, [documents]);
-
   function handleCleared(result: ClearFailedDocumentsDTO) {
-    const gone = new Set(result.deletedIds);
-    setDocuments((current) => current && current.filter((d) => !gone.has(d.id)));
+    forget(result.deletedIds);
     void refresh(); // re-sync with the server (it may have changed while the request ran)
   }
+
+  // Counted over every document, not just the visible ones: the button clears all failed documents
+  // whatever the search box or status filter currently shows.
+  const failedCount = counts.failed;
+
+  const listProps = {
+    documents: pageDocs,
+    selected,
+    selectable: canDelete,
+    canDelete,
+    canChat,
+    onToggle: toggle,
+    onToggleAll: toggleAll,
+    onOpen: (doc: DocumentDTO) => setDetailsId(doc.id),
+    onDelete: (doc: DocumentDTO) => setPending({ kind: "one", doc }),
+    onChat: (href: string) => router.push(href),
+  };
 
   return (
     <>
       <PageHeader
-        back
-        icon={FileText}
         title="Documents"
-        subtitle="Upload and manage the documents your AI answers from"
+        subtitle="The files your AI answers from"
         actions={
-          <button type="button" className="btn btn-dark" onClick={() => setUploadOpen(true)}>
-            <Plus className="h-4 w-4" /> Upload Files
-          </button>
+          canUpload && (
+            <button type="button" className="btn btn-dark" onClick={() => setUploadOpen(true)}>
+              <Plus className="h-4 w-4" aria-hidden /> Upload files
+            </button>
+          )
         }
       />
 
-      {error && (
+      {error && documents !== null && (
         <div className="mb-4">
           <Alert>{error}</Alert>
         </div>
       )}
 
-      <section className="card">
-        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 px-5 py-4">
-          <div>
-            <h2 className="text-lg font-semibold">Documents</h2>
-            <p className="text-sm text-slate-500">
-              {documents ? `${documents.length} file${documents.length === 1 ? "" : "s"} in your knowledge base` : "Loading…"}
-            </p>
-          </div>
-          <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
-            <ClearFailedButton failedCount={failedCount} onCleared={handleCleared} />
-            <label className="relative flex-1 sm:w-64 sm:flex-none">
-              <span className="sr-only">Search files</span>
-              <Search className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-slate-400" />
-              <input className="input pl-9" placeholder="Search files..." value={query} onChange={(e) => setQuery(e.target.value)} />
-            </label>
-            <label className="relative">
-              <span className="sr-only">Filter by status</span>
-              <Filter className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-slate-500" />
-              <select
-                className="input appearance-none pr-3 pl-9"
-                value={filter}
-                onChange={(e) => setFilter(e.target.value as StatusFilter)}
-              >
-                <option value="all">All</option>
-                <option value="ready">Indexed</option>
-                <option value="failed">Failed</option>
-                <option value="reindex">Re-index needed</option>
-              </select>
-            </label>
-          </div>
-        </div>
-
-        {documents === null ? (
-          <div className="flex justify-center py-14 text-slate-400">
-            <Spinner className="h-6 w-6" />
-          </div>
-        ) : visible.length === 0 ? (
-          <EmptyState icon={FileText} title={documents.length === 0 ? "No documents yet" : "No matching documents"}>
-            {documents.length === 0 ? (
-              <button type="button" className="btn btn-dark mt-3" onClick={() => setUploadOpen(true)}>
-                <Plus className="h-4 w-4" /> Upload your first file
+      {notice && (
+        <div className="mb-4">
+          <Alert tone={notice.tone}>
+            <div className="flex items-start justify-between gap-3">
+              <div className="min-w-0">
+                <p>{notice.text}</p>
+                <ul className="mt-1 list-disc space-y-0.5 pl-5">
+                  {notice.lines.map((line) => (
+                    <li key={line} className="break-words">
+                      {line}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+              <button type="button" className="btn btn-ghost btn-sm shrink-0" onClick={() => setNotice(null)}>
+                Dismiss
               </button>
-            ) : (
-              "Try a different search or filter."
-            )}
-          </EmptyState>
-        ) : (
-          <ul className="space-y-3 p-4 sm:p-5">
-            {visible.map((doc) => (
-              <li
-                key={doc.id}
-                className="flex items-start gap-3 rounded-xl border border-slate-200 px-4 py-3 transition-shadow hover:shadow-sm"
+            </div>
+          </Alert>
+        </div>
+      )}
+
+      <section className="card">
+        {documents === null ? (
+          error ? (
+            <EmptyState icon={AlertTriangle} title="Couldn't load your documents">
+              <p>{error}</p>
+              <button
+                type="button"
+                className="btn btn-outline mt-3"
+                onClick={() => {
+                  setError(null);
+                  void refresh();
+                }}
               >
-                <div className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-slate-100 text-slate-500">
-                  <FileText className="h-4.5 w-4.5" />
+                Try again
+              </button>
+            </EmptyState>
+          ) : (
+            <DocumentsSkeleton desktop={desktop} />
+          )
+        ) : (
+          <>
+            <StatusSummary counts={counts} filter={filter} onFilter={(next) => changeView(() => setFilter(next))} />
+
+            {documents.length > 0 && (
+              <div className="flex flex-wrap items-center gap-2 border-t border-slate-100 px-5 py-3">
+                <label className="relative w-full sm:w-64">
+                  <span className="sr-only">Search files</span>
+                  <Search className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-slate-400" aria-hidden />
+                  <input className="input pl-9" placeholder="Search files..." value={query} onChange={(e) => changeView(() => setQuery(e.target.value))} />
+                </label>
+                <label className="w-full sm:w-auto">
+                  <span className="sr-only">Sort documents by</span>
+                  <select className="input sm:w-auto" value={sort} onChange={(e) => changeView(() => setSort(e.target.value as SortKey))}>
+                    {SORT_OPTIONS.map((o) => (
+                      <option key={o.value} value={o.value}>
+                        {o.label}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <div className="sm:ml-auto">
+                  <ClearFailedButton failedCount={failedCount} onCleared={handleCleared} />
                 </div>
-                <div className="min-w-0 flex-1">
-                  <p className="truncate font-semibold text-slate-800" title={doc.filename}>
-                    {doc.filename}
-                  </p>
-                  <p className="mt-0.5 text-xs text-slate-500">
-                    {formatBytes(doc.sizeBytes)} · {formatDate(doc.createdAt)} · {doc.source?.type === "website" ? "Web page" : extLabel(doc.filename)}
-                    {doc.pageCount ? ` · ${doc.pageCount} pages` : ""}
-                    {doc.status === "ready" ? ` · ${doc.chunkCount} chunk${doc.chunkCount === 1 ? "" : "s"}` : ""}
-                  </p>
-                  <div className="mt-1.5 flex flex-wrap items-center gap-2">
-                    <StatusBadge doc={doc} />
-                    {doc.source && (
-                      <Badge tone="blue">
-                        {INTEGRATION_META[doc.source.type].sourceLabel}
-                        {doc.source.url && (
-                          <a href={doc.source.url} target="_blank" rel="noopener noreferrer" aria-label="Open source" className="hover:text-blue-900">
-                            <ExternalLink className="h-3 w-3" />
-                          </a>
-                        )}
-                      </Badge>
-                    )}
-                    {doc.error && <span className="text-xs text-red-600">{doc.error}</span>}
-                    {doc.status === "ready" && !doc.indexCurrent && (
-                      <span className="text-xs text-amber-700">Embedding model changed. Delete and re-upload to search it.</span>
-                    )}
-                  </div>
+              </div>
+            )}
+
+            {selectedDocs.length > 0 && (
+              <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 bg-brand-50/60 px-5 py-2" role="status">
+                <p className="text-sm font-medium text-slate-900 tabular-nums">{selectedDocs.length} selected</p>
+                <div className="flex items-center gap-2">
+                  <button type="button" className="btn btn-ghost btn-sm" onClick={() => setSelected(new Set())}>
+                    Clear selection
+                  </button>
+                  <button type="button" className="btn btn-outline btn-sm text-red-600" onClick={() => setPending({ kind: "many", docs: selectedDocs })}>
+                    Delete selected
+                  </button>
                 </div>
-                <RowMenu
-                  label={`Actions for ${doc.filename}`}
-                  items={[
-                    ...(features.chat && chatAction(doc)
-                      ? [{ label: chatAction(doc)!.label, icon: MessageSquare, onSelect: () => router.push(chatAction(doc)!.href) }]
-                      : []),
-                    { label: "Delete", icon: Trash2, danger: true, onSelect: () => void remove(doc) },
-                  ]}
-                />
-              </li>
-            ))}
-          </ul>
+              </div>
+            )}
+
+            {documents.length === 0 ? (
+              <EmptyState icon={FileText} title="No documents yet">
+                {canUpload ? (
+                  <>
+                    <p>Upload a PDF, Word, text, spreadsheet or slide file, and the AI can answer questions from it.</p>
+                    <button type="button" className="btn btn-dark mt-3" onClick={() => setUploadOpen(true)}>
+                      <Plus className="h-4 w-4" aria-hidden /> Upload your first file
+                    </button>
+                  </>
+                ) : (
+                  "Ask an administrator of this workspace to upload documents."
+                )}
+              </EmptyState>
+            ) : visible.length === 0 ? (
+              <EmptyState icon={FileText} title="No matching documents">
+                <p>Nothing matches this search and status.</p>
+                <button
+                  type="button"
+                  className="btn btn-outline mt-3"
+                  onClick={() =>
+                    changeView(() => {
+                      setQuery("");
+                      setFilter("all");
+                    })
+                  }
+                >
+                  Clear filters
+                </button>
+              </EmptyState>
+            ) : (
+              <>
+                <div className="border-t border-slate-100">{desktop ? <DocumentTable {...listProps} /> : <DocumentCards {...listProps} />}</div>
+                <Pagination page={currentPage} pageSize={PAGE_SIZE} total={visible.length} filtered={narrowed} onPage={goToPage} />
+              </>
+            )}
+          </>
         )}
       </section>
 
       <UploadDialog open={uploadOpen} onClose={() => setUploadOpen(false)} onUploaded={() => void refresh()} />
+
+      {details && (
+        <DocumentDetails
+          doc={details}
+          canChat={canChat}
+          canDelete={canDelete}
+          onClose={() => setDetailsId(null)}
+          onChat={(href) => router.push(href)}
+          onDelete={(doc) => setPending({ kind: "one", doc })}
+        />
+      )}
+
+      {pending && (
+        <ConfirmDialog
+          key={pending.kind === "one" ? pending.doc.id : "many"}
+          title={pending.kind === "one" ? "Delete this document?" : `Delete ${pending.docs.length} documents?`}
+          confirmLabel={pending.kind === "one" ? "Delete" : `Delete ${pending.docs.length} documents`}
+          tone="danger"
+          onCancel={() => setPending(null)}
+          onConfirm={() => runDelete(pending)}
+        >
+          {pending.kind === "one" ? (
+            <p>
+              Delete <strong className="font-semibold break-words">{pending.doc.filename}</strong>? Its index will be removed and it will no longer be used for answers.
+            </p>
+          ) : (
+            <>
+              <p>
+                Delete <strong className="font-semibold">{pending.docs.length}</strong> selected {pending.docs.length === 1 ? "document" : "documents"}? Their indexes will be removed and they will no
+                longer be used for answers. This cannot be undone.
+              </p>
+              {progress && (
+                <p role="status" className="tabular-nums">
+                  Deleting {progress.done} of {progress.total}…
+                </p>
+              )}
+            </>
+          )}
+        </ConfirmDialog>
+      )}
+
+      {toast && <Toast>{toast}</Toast>}
     </>
   );
 }

@@ -62,4 +62,4 @@ export const POST = withTenant("documents:write", async (request, tenant) => {
   } catch (err) {
     return internalError("POST /api/documents", err);
   }
-});
+}, { rateLimit: "upload" });

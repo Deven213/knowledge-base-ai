@@ -36,4 +36,4 @@ export const POST = withTenant<{ id: string }>("chat", async (request, tenant, c
     if (err instanceof TranslationRejectedError) return jsonError(502, err.message); // the AI answered, but not in the language asked for
     return internalError("POST /api/messages/[id]/language", err);
   }
-});
+}, { rateLimit: "translate" });

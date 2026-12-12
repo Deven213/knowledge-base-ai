@@ -173,9 +173,21 @@ export interface SessionDTO {
   user: { id: string; email: string; displayName: string | null; isPlatformAdmin: boolean };
   /** True while the account only has a temporary password: the only thing allowed is choosing a new one. */
   passwordChangeRequired: boolean;
+  /** The password was chosen under an older, weaker rule. Sign-in still works; the product only reminds the person to choose a stronger one. */
+  passwordUpgradeRecommended: boolean;
   organization: OrganizationDTO;
   organizations: OrganizationDTO[];
   permissions: string[];
+}
+
+/** Where a person stands with two-step verification (authenticator app + recovery codes). */
+export interface MfaStatusDTO {
+  enabled: boolean;
+  /** Started, but the first code was never confirmed, so it is not in force. */
+  setupPending: boolean;
+  recoveryCodesRemaining: number;
+  /** False when this server has no MFA_ENCRYPTION_KEY, or the account is the shared demo account. */
+  available: boolean;
 }
 
 export interface MemberDTO {

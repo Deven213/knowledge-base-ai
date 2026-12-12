@@ -1,11 +1,14 @@
 @import "tailwindcss";
 
+/* `dark:` utilities follow the theme switch (<html data-theme="dark">), not only the device setting. */
+@custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *));
+
 @theme {
   --font-sans: "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   --color-brand-50: #effcf8;
   --color-brand-100: #d7f5ec;
   --color-brand-500: #14a38b;
-  --color-brand-600: #0f8a76;
+  --color-brand-600: #0d7f6c; /* white text on it measures 5:1 (it was 4.4:1) */
   --color-brand-700: #0c6f60;
   /* Answer card: very dark navy → section cards → borders */
   --color-navy-950: #07101f;
@@ -16,12 +19,262 @@
   --color-navy-600: #2a4270;
 }
 
+/* ── AI answer page: theme tokens ──
+   The answer page has ONE design with two colour schemes. Components only ever use the utilities below (bg-ans-card,
+   text-ans-ink, border-ans-line, …); the values live in the two blocks after this one, so a scheme is changed in one place.
+   `inline` makes each utility read the variable at use time, which is what lets the colours follow the theme switch. */
+@theme inline {
+  --color-ans-navy: var(--ans-navy); /* the title bar (the same navy in both schemes, as in the references) */
+  --color-ans-action: var(--ans-action); /* a filled button or badge with white text */
+  --color-ans-heading: var(--ans-heading); /* section titles and bold terms */
+  --color-ans-page: var(--ans-page); /* the page behind the cards, and quiet inner panels */
+  --color-ans-card: var(--ans-card); /* a card */
+  --color-ans-line: var(--ans-line); /* borders and separators */
+  --color-ans-ink: var(--ans-ink); /* body text */
+  --color-ans-ink-2: var(--ans-ink-2); /* secondary text */
+  --color-ans-orange: var(--ans-orange); /* accent: rules, left edges, badges' border */
+  --color-ans-orange-strong: var(--ans-orange-strong); /* orange behind white text */
+  --color-ans-orange-ink: var(--ans-orange-ink); /* orange text */
+  --color-ans-orange-lt: var(--ans-orange-lt); /* orange tint behind quotes and badges */
+  --color-ans-danger: var(--ans-danger); /* red borders */
+  --color-ans-danger-ink: var(--ans-danger-ink); /* red text */
+  --color-ans-danger-lt: var(--ans-danger-lt);
+  --color-ans-ok: var(--ans-ok);
+  --color-ans-ok-ink: var(--ans-ok-ink);
+  --color-ans-ok-lt: var(--ans-ok-lt);
+  --color-ans-amber: var(--ans-amber);
+  --color-ans-amber-ink: var(--ans-amber-ink);
+  --color-ans-amber-lt: var(--ans-amber-lt);
+  --color-ans-bar-ink: var(--ans-bar-ink); /* text and pills on the navy bar */
+  --color-ans-bar-flag: var(--ans-bar-flag);
+  --color-ans-bar-flag-line: var(--ans-bar-flag-line);
+}
+
+/* Light: the palette of the two approved reference pages. The orange has three strengths so that text stays readable:
+   accent = borders and badges, strong = white text on orange, ink = orange text. */
 :root {
   color-scheme: light;
+  --ans-navy: #0f2744;
+  --ans-action: #0f2744;
+  --ans-heading: #0f2744;
+  --ans-page: #f1f4f8;
+  --ans-card: #ffffff;
+  --ans-line: #dde3ec;
+  --ans-ink: #1e293b;
+  --ans-ink-2: #1f2937;
+  --ans-orange: #e8531a;
+  --ans-orange-strong: #cc430c;
+  --ans-orange-ink: #b83d0b;
+  --ans-orange-lt: #fef0ea;
+  --ans-danger: #b3241c;
+  --ans-danger-ink: #b3241c;
+  --ans-danger-lt: #fdecea;
+  --ans-ok: #1d6e4c;
+  --ans-ok-ink: #1d6e4c;
+  --ans-ok-lt: #eaf6f0;
+  --ans-amber: #8a5a00;
+  --ans-amber-ink: #8a5a00;
+  --ans-amber-lt: #fff4e0;
+  --ans-bar-ink: #dfe6f0;
+  --ans-bar-flag: #ffd7c9;
+  --ans-bar-flag-line: rgb(224 90 60 / 0.6);
+}
+
+/* Dark: the dark palette of the same two reference pages. Every surface, border and tint below is the reference's own
+   (page #0b1220, card #121a2b, line #24304a, text #e6ebf3 / #b9c3d3, tints #2a1d18 / #2a1414 / #10261d).
+   The only departures are text colours. The references leave their titles, red labels and green labels at the light-scheme
+   values, which on these backgrounds measure 1.15:1, 2.6:1 and 2.6:1 (the title bar's own title is invisible), so those are
+   lightened here (all of them 7:1 or better) and the colour is otherwise unchanged. */
+:root[data-theme="dark"] {
+  --ans-action: #cc430c;
+  --ans-heading: #f3f6fb;
+  --ans-page: #0b1220;
+  --ans-card: #121a2b;
+  --ans-line: #24304a;
+  --ans-ink: #e6ebf3;
+  --ans-ink-2: #b9c3d3;
+  --ans-orange-ink: #ff9a70;
+  --ans-orange-lt: #2a1d18;
+  --ans-danger: #c8392f;
+  --ans-danger-ink: #ff9c94;
+  --ans-danger-lt: #2a1414;
+  --ans-ok: #2f8f66;
+  --ans-ok-ink: #5fd6a3;
+  --ans-ok-lt: #10261d;
+  --ans-amber: #b9841f;
+  --ans-amber-ink: #f4c15d;
+  --ans-amber-lt: #2b2411;
 }
 
 body {
   @apply bg-slate-50 text-slate-900 antialiased;
+}
+
+/* ── AI answer page typography (as in the reference pages) ──
+   IBM Plex Sans for text, IBM Plex Serif italic for "what to say" quotes, and the Noto families for Hindi and Gujarati.
+   The fonts are loaded in app/layout.tsx; :lang() follows the lang attribute the answer sets on its own text. */
+.kb-answer {
+  font-family: var(--font-plex-sans), "IBM Plex Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  line-height: 1.55;
+}
+.kb-answer :lang(hi) {
+  font-family: var(--font-noto-sans-deva), "Noto Sans Devanagari", var(--font-plex-sans), sans-serif;
+}
+.kb-answer :lang(gu) {
+  font-family: var(--font-noto-sans-guj), "Noto Sans Gujarati", var(--font-plex-sans), sans-serif;
+}
+.kb-quote {
+  font-family: var(--font-plex-serif), "IBM Plex Serif", Georgia, serif;
+  font-style: italic;
+}
+.kb-quote:lang(hi),
+.kb-answer :lang(hi) .kb-quote {
+  font-family: var(--font-noto-serif-deva), "Noto Serif Devanagari", var(--font-plex-serif), serif;
+  font-style: normal;
+}
+.kb-quote:lang(gu),
+.kb-answer :lang(gu) .kb-quote {
+  font-family: var(--font-noto-serif-guj), "Noto Serif Gujarati", var(--font-plex-serif), serif;
+  font-style: normal;
+}
+/* The row of section tabs scrolls sideways without a scrollbar (as in the reference pages). */
+.kb-tabs {
+  scrollbar-width: none;
+}
+.kb-tabs::-webkit-scrollbar {
+  display: none;
+}
+
+/* A block of code or a command inside an answer: monospace, scrolls sideways instead of wrapping, same tokens as the cards. */
+.kb-code {
+  @apply overflow-x-auto rounded-lg border border-ans-line bg-ans-page px-3.5 py-3 font-mono text-[0.82rem] leading-relaxed text-ans-ink;
+  tab-size: 2;
+}
+.kb-code code {
+  @apply bg-transparent p-0;
+  border: 0;
+}
+
+/*
+ * The whole app in the dark scheme.
+ * The answer page has its own tokens (above). Everything around it (sidebar, header, dashboard, documents, settings, dialogs,
+ * sign-in) is built from the app's neutral slate utilities, so in the dark scheme this block re-points that neutral scale to the
+ * dark reference palette instead of editing every component: light text on dark surfaces, the same borders and tints as the
+ * answer page. One scale, one place: a screen never needs its own dark rules.
+ * It applies inside .kb-themed, which is on <body> (app/layout.tsx), so every screen follows the theme switch. Kept in the
+ * utilities layer, with :where() so it adds no specificity: a hover or focus utility still wins over the base colour it replaces.
+ */
+@layer utilities {
+  :where(html[data-theme="dark"]) {
+    color-scheme: dark; /* native scrollbars, form controls and the autofill colour follow the theme */
+  }
+  :where(html[data-theme="dark"]) .kb-themed {
+    color-scheme: dark;
+    --color-slate-50: #0b1220;
+    --color-slate-100: #1a2438;
+    --color-slate-200: #24304a;
+    --color-slate-300: #34425f;
+    --color-slate-400: #8793ab;
+    --color-slate-500: #98a4ba;
+    --color-slate-600: #b9c3d3;
+    --color-slate-700: #cdd5e2;
+    --color-slate-800: #e6ebf3;
+    --color-slate-900: #f1f5fa;
+    --color-slate-950: #f8fafc;
+    /* tinted notices and badges: the reference's dark tints, with light text */
+    --color-red-50: #2a1414;
+    --color-red-100: #3a1a1a;
+    --color-red-200: #5a2626;
+    --color-red-700: #ff9c94;
+    --color-red-600: #ff8a80;
+    --color-amber-50: #2b2411;
+    --color-amber-100: #3a2f12;
+    --color-amber-200: #5b4716;
+    --color-amber-700: #f4c15d;
+    --color-amber-800: #f4c15d;
+    --color-emerald-50: #10261d;
+    --color-emerald-200: #1f4d39;
+    --color-emerald-700: #5fd6a3;
+    --color-emerald-800: #5fd6a3;
+    --color-blue-50: #101d38;
+    --color-blue-700: #8fb8ff;
+    --color-orange-50: #2a1d18;
+    --color-orange-600: #ff9a70;
+    --color-emerald-600: #5fd6a3;
+    --color-teal-50: #0f2a27;
+    --color-teal-700: #5fd6c4;
+    --color-sky-50: #0e2233;
+    --color-sky-700: #7cc8f5;
+    --color-violet-50: #1f1a38;
+    --color-violet-600: #b4a0ff;
+    --color-brand-50: #0f2a27;
+    --color-brand-100: #123a35;
+    --color-brand-600: #4fd1bd; /* brand-coloured text and links; a brand FILL keeps its own colour (see .bg-brand-600 below) */
+    --color-brand-700: #5fd6c4;
+    --color-brand-800: #5fd6c4;
+    /* the remaining tints and deep text colours the app uses (notices, badges, toasts) */
+    --color-red-300: #7a3030;
+    --color-red-400: #ff8a80;
+    --color-red-500: #ff7a6e;
+    --color-amber-300: #7a5f1e;
+    --color-amber-400: #f4c15d;
+    --color-amber-500: #f4c15d;
+    --color-amber-900: #f8d58a;
+    --color-yellow-50: #2b2411;
+    --color-yellow-300: #7a5f1e;
+    --color-emerald-400: #5fd6a3;
+    --color-emerald-500: #5fd6a3;
+    --color-emerald-900: #9be8c8;
+    --color-blue-100: #172a52;
+    --color-blue-400: #8fb8ff;
+    --color-blue-900: #c6dbff;
+    --color-orange-200: #5a3b2e;
+    --color-orange-300: #8a5a44;
+    --color-teal-300: #5fd6c4;
+    --color-teal-400: #5fd6c4;
+    --color-violet-700: #b4a0ff;
+  }
+  :where(html[data-theme="dark"]) .kb-themed :is(.bg-white, .card, .input, .btn-outline) {
+    background-color: var(--ans-card);
+  }
+  :where(html[data-theme="dark"]) .kb-themed [class*="bg-white/"] {
+    background-color: rgb(11 18 32 / 0.85);
+  }
+  /* a solid dark-slate chip or button turns light, so its white label and icon turn dark with it */
+  :where(html[data-theme="dark"]) .kb-themed :is(.bg-slate-900, .bg-slate-800).text-white {
+    color: #0b1220;
+  }
+  /* The tints above are re-pointed for TEXT (a red-600 or brand-600 word must be light on dark). A solid fill that carries a white
+     label must keep its own strong colour, or it would turn pale with white on it. These are those fills, in the scheme's own reds
+     and teals. */
+  :where(html[data-theme="dark"]) .kb-themed :is(.bg-red-600, .btn-danger) {
+    background-color: #c8392f;
+  }
+  :where(html[data-theme="dark"]) .kb-themed :is(.btn-danger, .hover\:bg-red-700, .hover\:bg-red-500):hover {
+    background-color: #b3322a;
+  }
+  :where(html[data-theme="dark"]) .kb-themed .bg-brand-600 {
+    background-color: #0d7f6c;
+  }
+  :where(html[data-theme="dark"]) .kb-themed .hover\:bg-brand-700:hover {
+    background-color: #0c6f60;
+  }
+  :where(html[data-theme="dark"]) .kb-themed .btn-outline:hover {
+    background-color: var(--color-slate-100);
+  }
+  /* the dark button of the light scheme becomes the answer page's own navy, with a light label and a hairline edge */
+  :where(html[data-theme="dark"]) .kb-themed .btn-dark {
+    background-color: #1a2c4d;
+    color: var(--color-slate-900);
+    box-shadow: inset 0 0 0 1px #2a4270;
+  }
+  :where(html[data-theme="dark"]) .kb-themed .btn-dark:hover {
+    background-color: #22385f;
+  }
+  /* the dimmed backdrop behind a dialog or the mobile sidebar stays dark */
+  :where(html[data-theme="dark"]) .kb-themed [class~="bg-slate-900/40"] {
+    background-color: rgb(0 0 0 / 0.6);
+  }
 }
 
 /* Subtle entrance for the landing and login pages (used via motion-safe:animate-[fade-up_…]). */
@@ -72,8 +325,9 @@ body {
 
 /* In the components layer so utilities (e.g. pl-9) can override them. */
 @layer components {
+  /* A surface: a thin border and no shadow (a shadow is only for things that float: menus, dialogs, toasts). */
   .card {
-    @apply rounded-xl border border-slate-200 bg-white shadow-sm;
+    @apply rounded-xl border border-slate-200 bg-white;
   }
 
   .btn {
@@ -81,11 +335,14 @@ body {
       disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-2
       focus-visible:outline-brand-500;
   }
+  .btn-sm {
+    @apply gap-1.5 px-2.5 py-1.5 text-[13px];
+  }
   .btn-dark {
-    @apply bg-slate-800 text-white shadow-sm hover:bg-slate-700 disabled:hover:bg-slate-800;
+    @apply bg-slate-800 text-white hover:bg-slate-700 disabled:hover:bg-slate-800;
   }
   .btn-primary {
-    @apply bg-blue-600 text-white shadow-sm hover:bg-blue-500 disabled:hover:bg-blue-600;
+    @apply bg-blue-600 text-white hover:bg-blue-500 disabled:hover:bg-blue-600;
   }
   .btn-outline {
     @apply border border-slate-200 bg-white text-slate-700 hover:bg-slate-50;
@@ -104,6 +361,28 @@ body {
 
   .label {
     @apply mb-1.5 block text-sm font-medium text-slate-700;
+  }
+
+  /* Loading placeholder: the shape of the content that is coming, so the page does not jump when it arrives. */
+  .skeleton {
+    @apply rounded-md bg-slate-200/70 motion-safe:animate-pulse;
+  }
+
+  /* A data table (see <DataTable> in components/ui.tsx). */
+  .kb-table {
+    @apply w-full border-collapse text-sm;
+  }
+  .kb-table thead th {
+    @apply border-b border-slate-200 bg-slate-50 px-4 py-2.5 text-left text-xs font-medium whitespace-nowrap text-slate-500;
+  }
+  .kb-table tbody td {
+    @apply border-b border-slate-100 px-4 py-3 align-middle text-slate-700;
+  }
+  .kb-table tbody tr:last-child td {
+    border-bottom: 0;
+  }
+  .kb-table tbody tr[data-selected="true"] td {
+    @apply bg-brand-50/60;
   }
 }
 
@@ -141,6 +420,7 @@ body {
 .prose-answer h3 {
   @apply mt-3 mb-1 font-semibold first:mt-0;
 }
-.prose-answer code {
-  @apply rounded bg-slate-200/70 px-1 py-0.5 font-mono text-[0.85em];
+.prose-answer code,
+.kb-inline-code {
+  @apply rounded border border-ans-line bg-ans-page px-1 py-px font-mono text-[0.85em] text-ans-ink;
 }

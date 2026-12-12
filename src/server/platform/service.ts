@@ -3,6 +3,7 @@ import type Database from "better-sqlite3";
 import { AuditLog, AuditReader, type AuditActor, type AuditEntry } from "../audit/audit";
 import { credentialStatus, IdentityRepository, normalizeEmail, type CredentialStatus, type OrganizationStatus } from "../auth/identity";
 import { InvitationRepository, type InvitationView } from "../auth/invitations";
+import { MfaService } from "../auth/mfa";
 import { hashPassword } from "../auth/password";
 import { generateTemporaryPassword } from "../auth/temporary-password";
 import type { Role } from "../db/constants";
@@ -496,6 +497,26 @@ export class PlatformAdminService {
         });
       }
       return { userId, email: user.email, status };
+    })();
+  }
+
+  /**
+   * Removes a person's two-step verification (they lost their phone AND their recovery codes) and ends all of their sign-ins, so the
+   * next sign-in is by password alone and they can set it up again. Only for ordinary accounts: you can't do it to yourself (use the
+   * security page) or to another Super Admin (the server operator does that with `npm run owner:recover -- --reset-mfa`), so no
+   * single compromised console can strip the protection from the accounts that matter most. Identify the person first; this is
+   * the weakest moment of the recovery path.
+   */
+  resetUserMfa(ctx: PlatformContext, userId: string): { userId: string; email: string; hadTwoStep: boolean } {
+    return this.db.transaction(() => {
+      const user = this.identity.findUserById(userId);
+      if (!user) throw new PlatformError(404, "Person not found.");
+      if (user.id === ctx.actor.userId) throw new PlatformError(409, "You can't reset your own two-step verification from here. Turn it off on the Security page, or ask the server operator.");
+      if (user.is_platform_admin === 1) throw new PlatformError(409, "Platform administrators' two-step verification is reset by the server operator, not from here.");
+      const hadTwoStep = new MfaService(this.db).remove(userId);
+      this.db.prepare(`DELETE FROM auth_sessions WHERE user_id = ?`).run(userId);
+      this.audit.record({ actor: ctx.actor, action: "platform.user.mfa_reset", targetUserId: userId, targetLabel: user.email, ip: ctx.ip, details: { hadTwoStep } });
+      return { userId, email: user.email, hadTwoStep };
     })();
   }
 }

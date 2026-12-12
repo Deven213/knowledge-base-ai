@@ -96,7 +96,7 @@ export async function POST(request: Request) {
     const { token: sessionToken, expiresAt } = auth.createSession(result.userId, result.orgId);
     if (signedIn) auth.deleteSession(sessionTokenFromRequest(request));
     const res = NextResponse.json({ redirect: "/admin", organization: invitation.orgName });
-    res.cookies.set(sessionCookie(sessionToken, expiresAt));
+    res.cookies.set(sessionCookie(sessionToken, expiresAt, request));
     return res;
   } catch (err) {
     return internalError("POST /api/auth/accept-invite", err);

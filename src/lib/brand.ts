@@ -2,7 +2,7 @@
 // browser title and footer all follow.
 
 export const BRAND = {
-  name: "Kedonix",
+  name: "Knowledge Base",
   /** Category line shown above the hero headline. */
   category: "AI Knowledge Base",
   tagline: "AI-powered knowledge for your organization.",

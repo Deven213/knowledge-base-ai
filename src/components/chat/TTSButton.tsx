@@ -6,7 +6,7 @@ import { api } from "@/lib/api";
 import { audioManager } from "@/lib/voice/audio-manager";
 import { Spinner } from "../ui";
 
-const button = "inline-flex items-center gap-1 rounded-md px-2 py-1 text-[11px] font-medium text-slate-600 transition-colors hover:bg-slate-100 hover:text-slate-900 focus-visible:outline-2 focus-visible:outline-brand-600 disabled:opacity-60";
+const button = "inline-flex items-center gap-1 rounded-md px-2 py-1 text-[11px] font-medium text-ans-ink-2 transition-colors hover:bg-ans-card hover:text-ans-heading focus-visible:outline-2 focus-visible:outline-ans-orange-strong disabled:opacity-60";
 
 /**
  * "Listen" for one AI response: speech is generated only when clicked, in the response's current
@@ -57,7 +57,7 @@ export function TTSButton({ messageId, text, language }: { messageId: string; te
         </button>
       )}
       {state === "error" && snapshot.error && (
-        <span role="alert" className="text-[11px] text-red-700">
+        <span role="alert" className="text-[11px] text-ans-danger-ink">
           {snapshot.error}
         </span>
       )}

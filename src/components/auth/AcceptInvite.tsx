@@ -2,10 +2,12 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
-import { Eye, EyeOff, UserCheck } from "lucide-react";
+import { UserCheck } from "lucide-react";
 import { api } from "@/lib/api";
 import { PASSWORD_MIN_LENGTH } from "@/lib/password-policy";
-import { Alert, Spinner } from "../ui";
+import { Alert, Field, Skeleton, Spinner } from "../ui";
+import { AuthHeading } from "./AuthShell";
+import { EyeToggle } from "./EyeToggle";
 
 interface Invitation {
   organization: string;
@@ -54,9 +56,15 @@ export function AcceptInvite({ token }: { token: string }) {
   }
 
   if (invitation === undefined) {
+    // The shape of the card that is coming (a title, a line, two fields, a button), so nothing jumps when the invitation arrives.
     return (
-      <div className="flex justify-center py-10 text-slate-400" role="status">
-        <Spinner className="h-6 w-6" />
+      <div role="status" aria-busy="true">
+        <span className="sr-only">Checking your invitation…</span>
+        <Skeleton className="h-7 w-3/4" />
+        <Skeleton className="mt-3 h-4 w-full" />
+        <Skeleton className="mt-6 h-9 w-full" />
+        <Skeleton className="mt-4 h-9 w-full" />
+        <Skeleton className="mt-5 h-9 w-full" />
       </div>
     );
   }
@@ -64,8 +72,7 @@ export function AcceptInvite({ token }: { token: string }) {
   if (invitation === null) {
     return (
       <div>
-        <h1 className="text-2xl font-bold tracking-tight text-slate-900">This link isn&apos;t valid</h1>
-        <p className="mt-2 text-sm text-slate-600">The invitation may have expired, been withdrawn, or already been used. Ask the person who invited you for a new link.</p>
+        <AuthHeading title="This link isn't valid">The invitation may have expired, been withdrawn, or already been used. Ask the person who invited you for a new link.</AuthHeading>
         <Link href="/login" className="btn btn-outline mt-5">
           Go to sign in
         </Link>
@@ -75,47 +82,32 @@ export function AcceptInvite({ token }: { token: string }) {
 
   return (
     <form onSubmit={(e) => void join(e)} className="space-y-4">
-      <div>
-        <h1 className="text-2xl font-bold tracking-tight text-slate-900">Join {invitation.organization}</h1>
-        <p className="mt-1 text-sm text-slate-500">
-          You&apos;ve been invited as {ROLE_LABEL[invitation.role] ?? invitation.role} using <strong>{invitation.email}</strong>.
-        </p>
-      </div>
+      <AuthHeading title={`Join ${invitation.organization}`}>
+        You&apos;ve been invited as {ROLE_LABEL[invitation.role] ?? invitation.role} using <strong className="font-semibold text-slate-700">{invitation.email}</strong>.
+      </AuthHeading>
 
       {invitation.hasAccount ? (
-        <p className="rounded-lg bg-slate-50 px-3 py-2 text-sm text-slate-600">
-          This email already has an account. <Link href="/login" className="font-medium text-brand-600 hover:underline">Sign in</Link> with it, then open this link again and press Join.
+        <p className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2.5 text-sm text-slate-600">
+          This email already has an account. <Link href="/login" className="font-medium text-brand-700 underline-offset-2 hover:underline">Sign in</Link> with it, then open this link again and press Join.
         </p>
       ) : (
         <>
-          <div>
-            <label htmlFor="invite-name" className="label">Your name (optional)</label>
-            <input id="invite-name" className="input" autoComplete="name" value={name} onChange={(e) => setName(e.target.value)} maxLength={100} />
-          </div>
-          <div>
-            <label htmlFor="invite-password" className="label">Choose a password</label>
-            <div className="relative">
-              <input
-                id="invite-password"
-                type={show ? "text" : "password"}
-                autoComplete="new-password"
-                required
-                minLength={PASSWORD_MIN_LENGTH}
-                className="input pr-10"
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-              />
-              <button type="button" className="absolute top-1/2 right-2 -translate-y-1/2 text-slate-400 hover:text-slate-700" aria-label={show ? "Hide password" : "Show password"} onClick={() => setShow(!show)}>
-                {show ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
-              </button>
-            </div>
-            <p className="mt-1 text-xs text-slate-500">At least {PASSWORD_MIN_LENGTH} characters.</p>
-          </div>
+          <Field label="Your name (optional)">
+            {(p) => <input {...p} className="input" autoComplete="name" value={name} onChange={(e) => setName(e.target.value)} maxLength={100} />}
+          </Field>
+          <Field label="Choose a password" hint={`At least ${PASSWORD_MIN_LENGTH} characters.`}>
+            {(p) => (
+              <div className="relative">
+                <input {...p} type={show ? "text" : "password"} autoComplete="new-password" required minLength={PASSWORD_MIN_LENGTH} className="input pr-11" value={password} onChange={(e) => setPassword(e.target.value)} />
+                <EyeToggle shown={show} onToggle={() => setShow(!show)} />
+              </div>
+            )}
+          </Field>
         </>
       )}
 
       {error && <Alert>{error}</Alert>}
-      <button type="submit" className="btn btn-dark w-full" disabled={busy || (!invitation.hasAccount && password.length < PASSWORD_MIN_LENGTH)}>
+      <button type="submit" className="btn btn-dark w-full py-2.5" disabled={busy || (!invitation.hasAccount && password.length < PASSWORD_MIN_LENGTH)}>
         {busy ? <Spinner className="h-4 w-4" /> : <UserCheck className="h-4 w-4" />} {invitation.hasAccount ? "Join" : "Create my account and join"}
       </button>
     </form>

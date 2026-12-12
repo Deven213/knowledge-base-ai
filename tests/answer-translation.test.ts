@@ -70,6 +70,35 @@ describe("the text of an answer", () => {
     expect(answer.title).toBe("Examplamine in renal impairment"); // the original object is not modified
   });
 
+  it("carries comparison groups: label then points, group by group, put back exactly where they were", () => {
+    const compare: AIResponse = {
+      found: true,
+      title: "Compared",
+      summary: "",
+      sections: [
+        {
+          title: "Agents",
+          bullets: ["Applies to adults [1]"],
+          groups: [
+            { label: "ACE inhibitors", bullets: ["Cough is frequent [1]", "Avoid in pregnancy [1]"] },
+            { label: "ARBs", bullets: ["Cough is less frequent [2]"] },
+          ],
+          citations: [1, 2],
+        },
+      ],
+      sources: [],
+      language: "en",
+    };
+    const strings = extractText(compare);
+    expect(strings).toEqual(["Compared", "Agents", "Applies to adults [1]", "ACE inhibitors", "Cough is frequent [1]", "Avoid in pregnancy [1]", "ARBs", "Cough is less frequent [2]"]);
+    const out = applyText(compare, strings.map((s) => `GU:${s}`), "gu");
+    expect(out.sections[0]!.groups).toEqual([
+      { label: "GU:ACE inhibitors", bullets: ["GU:Cough is frequent [1]", "GU:Avoid in pregnancy [1]"] },
+      { label: "GU:ARBs", bullets: ["GU:Cough is less frequent [2]"] },
+    ]);
+    expect(compare.sections[0]!.groups![0]!.label).toBe("ACE inhibitors"); // the original is not modified
+  });
+
   it("refuses a list that doesn't fit the answer", () => {
     expect(() => applyText(answer, ["only one"], "hi")).toThrow(/does not fit/);
     expect(() => applyText(answer, [...ENGLISH_STRINGS, "extra"], "hi")).toThrow(/does not fit/);
@@ -174,6 +203,27 @@ describe("the script a translation is written in", () => {
     expect(checkTranslation(original, ["એક્ઝામ્પલામાઇન ટાળો જ્યારે eGFR < 30 [1]."], "gujarati")).toMatchObject({ ok: true });
     expect(checkTranslation(original, ["एग्ज़ैम्पलामाइन से बचें जब eGFR < 30 [1]."], "gujarati")).toMatchObject({ ok: false, reason: expect.stringMatching(/Devanagari/) });
     expect(checkTranslation(original, ["એક્ઝામ્પલામાઇન ટાળો જ્યારે eGFR < 20 [1]."], "gujarati")).toMatchObject({ ok: false, reason: expect.stringMatching(/numbers 30/) });
+  });
+
+  it("rejects a word of another language dropped into a sentence (a Chinese word inside Hindi was seen from a real model)", () => {
+    const original = ["Diabetes is diagnosed by blood glucose or A1C thresholds [1]."];
+    const hindi = "मधुमेह का निदान रक्त ग्लूकोज या A1C阈值 के आधार पर किया जाता है [1].";
+    const checked = checkTranslation(original, [hindi], "devanagari");
+    expect(checked).toMatchObject({ ok: false, reason: expect.stringMatching(/string 1 contains "阈值".*another language/) });
+    // the same word is also refused in Gujarati and when going back to English, and so is Arabic, Cyrillic, Thai or Korean
+    expect(checkTranslation(original, ["ડાયાબિટીસનું નિદાન A1C阈值 પર આધારિત છે [1]."], "gujarati")).toMatchObject({ ok: false });
+    expect(checkTranslation(original, ["Diabetes is diagnosed by A1C阈值 [1]."], "latin")).toMatchObject({ ok: false });
+    for (const word of ["عتبة", "порог", "เกณฑ์", "임계값"]) {
+      expect(checkTranslation(original, [`मधुमेह का निदान A1C ${word} पर आधारित है [1].`], "devanagari")).toMatchObject({ ok: false });
+    }
+  });
+
+  it("does not mistake what a clinical text legitimately contains for another language", () => {
+    const original = ["Give 50 µg of the β-blocker, ≥ 60 mL/min (see §2) – 5 % ± 1."];
+    expect(checkTranslation(original, ["50 µg β-ब्लॉकर दें, ≥ 60 mL/min (देखें §2) – 5 % ± 1।"], "devanagari")).toMatchObject({ ok: true });
+    expect(checkTranslation(original, ["50 μg β-બ્લોકર આપો, ≥ 60 mL/min (જુઓ §2) – 5 % ± 1."], "gujarati")).toMatchObject({ ok: true }); // Greek mu is fine too
+    // a source that itself contains such letters is not blamed on the translation
+    expect(checkTranslation(["The word 阈值 is quoted in the source."], ["स्रोत में 阈值 शब्द उद्धृत है।"], "devanagari")).toMatchObject({ ok: true });
   });
 
   it("is told to the model: the language's own script, never another language's, never transliteration", () => {

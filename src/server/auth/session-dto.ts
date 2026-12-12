@@ -13,6 +13,7 @@ export function sessionDto(db: Database.Database, tenant: TenantContext): Sessio
   return {
     user: { id: tenant.userId, email: tenant.userEmail, displayName: tenant.displayName, isPlatformAdmin: tenant.isPlatformAdmin },
     passwordChangeRequired: tenant.mustChangePassword,
+    passwordUpgradeRecommended: identity.findUserById(tenant.userId)?.password_policy_ok === 0,
     organization: current,
     organizations,
     permissions: [...ORG_ACTIONS.filter((a) => roleCan(tenant.role, a)), ...(tenant.isPlatformAdmin ? ["platform:admin"] : [])],

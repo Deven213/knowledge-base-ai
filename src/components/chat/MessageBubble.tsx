@@ -1,5 +1,6 @@
 "use client";
 
+import { useEffect, useState } from "react";
 import type { AttachmentDTO, MessageDTO } from "@/lib/types";
 import { formatBytes } from "../ui";
 import { FileTypeIcon } from "./Composer";
@@ -51,7 +52,7 @@ export function UserBubble({
     <div className="flex flex-col items-end">
       <MessageAttachments attachments={message.attachments ?? []} previews={previews} />
       {message.content && (
-        <div className="max-w-[85%] rounded-2xl rounded-tr-sm bg-blue-600 px-4 py-2.5 text-white shadow-sm sm:max-w-[70%]">
+        <div className="max-w-[85%] rounded-2xl rounded-tr-sm bg-blue-600 px-4 py-2.5 text-white sm:max-w-[70%]">
           <p className="text-[15px] whitespace-pre-wrap">{message.content}</p>
           <p className="mt-1 text-right text-[11px] text-blue-100">{time(message.createdAt)}</p>
         </div>
@@ -61,8 +62,8 @@ export function UserBubble({
 }
 
 /**
- * One assistant message = one StructuredAIResponse container (a compact clinical note: title, language menu, summary,
- * key points, caution, reference, "More details", footer). Nothing inside it is rendered as a separate chat message.
+ * One assistant message = one StructuredAIResponse page (title bar with language switch and section tabs, key takeaway,
+ * section cards, references with source passages, footer). Nothing inside it is rendered as a separate chat message.
  */
 export function AssistantBubble({
   message,
@@ -82,11 +83,20 @@ export function AssistantBubble({
   );
 }
 
-/** While the answer is generated: one skeleton response (not a separate message per part). */
+/**
+ * While the answer is generated: one skeleton response (not a separate message per part), with a real seconds counter so a slow
+ * answer reads as "still working", and after a while a plain note that it is taking longer than usual (Stop is in the message box).
+ */
 export function PendingAssistantBubble() {
+  const [seconds, setSeconds] = useState(0);
+  useEffect(() => {
+    const started = Date.now();
+    const timer = setInterval(() => setSeconds(Math.floor((Date.now() - started) / 1000)), 1000);
+    return () => clearInterval(timer);
+  }, []);
   return (
     <div className="min-w-0">
-      <ResponseSkeleton />
+      <ResponseSkeleton elapsedSeconds={seconds} />
     </div>
   );
 }

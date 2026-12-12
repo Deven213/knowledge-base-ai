@@ -13,13 +13,13 @@ import type {
   SyncRunItemDTO,
   SyncRunSummaryDTO,
 } from "@/lib/integrations";
-import { Badge, formatDate, Modal, Spinner } from "../ui";
+import { Alert, Badge, formatDate, Modal, SectionCard, Spinner } from "../ui";
 
-/** Icon, icon background (product colours) and item unit per integration. */
+/** Icon, the neutral tile it sits on, and what an item is called (a website has pages, a drive has files). One look for all three: no product colours. */
 export const INTEGRATION_UI: Record<IntegrationType, { icon: LucideIcon; iconClassName: string; unit: "pages" | "files" }> = {
-  website: { icon: Globe, iconClassName: "brand-gradient", unit: "pages" },
-  google_drive: { icon: HardDrive, iconClassName: "bg-[linear-gradient(135deg,#1a73e8_0%,#34a853_65%,#fbbc04_100%)]", unit: "files" },
-  onedrive: { icon: Cloud, iconClassName: "bg-[linear-gradient(135deg,#0364b8,#28a8ea)]", unit: "files" },
+  website: { icon: Globe, iconClassName: "bg-slate-100 text-slate-600", unit: "pages" },
+  google_drive: { icon: HardDrive, iconClassName: "bg-slate-100 text-slate-600", unit: "files" },
+  onedrive: { icon: Cloud, iconClassName: "bg-slate-100 text-slate-600", unit: "files" },
 };
 
 export function formatDateTime(iso: string | null): string {
@@ -49,21 +49,21 @@ export function RunStatusBadge({ status }: { status: SyncRunSummaryDTO["status"]
   return <Badge tone="red"><XCircle className="h-3 w-3" /> Failed</Badge>;
 }
 
-/** "Found 10 · Added 6 · Updated 3 · Skipped 1 · Failed 0" */
+/** "Found 10 · Added 6 · Updated 3 · Skipped 1 · Failed 0", as five small tiles. */
 export function RunCounts({ run, unit = "files" }: { run: SyncRunSummaryDTO; unit?: string }) {
   const items: [string, number, string][] = [
-    [`${unit[0]!.toUpperCase()}${unit.slice(1)} found`, run.filesFound, "text-slate-800"],
+    [`${unit[0]!.toUpperCase()}${unit.slice(1)} found`, run.filesFound, "text-slate-900"],
     ["Added", run.filesAdded, "text-emerald-700"],
     ["Updated", run.filesUpdated, "text-sky-700"],
-    ["Skipped", run.filesSkipped, "text-slate-600"],
-    ["Failed", run.filesFailed, run.filesFailed ? "text-red-600" : "text-slate-600"],
+    ["Skipped", run.filesSkipped, "text-slate-700"],
+    ["Failed", run.filesFailed, run.filesFailed ? "text-red-700" : "text-slate-700"],
   ];
   return (
-    <dl className="grid grid-cols-3 gap-2 text-center sm:grid-cols-5">
+    <dl className="grid grid-cols-2 gap-2 min-[420px]:grid-cols-3 sm:grid-cols-5">
       {items.map(([label, value, tone]) => (
-        <div key={label} className="rounded-lg bg-white px-1 py-1.5 ring-1 ring-slate-100">
-          <dt className="text-[10px] font-medium tracking-wide text-slate-500 uppercase">{label}</dt>
-          <dd className={`text-base font-semibold ${tone}`}>{value}</dd>
+        <div key={label} className="rounded-lg bg-slate-50 px-3 py-2">
+          <dt className="text-xs text-slate-500">{label}</dt>
+          <dd className={`text-lg font-semibold tabular-nums ${tone}`}>{value}</dd>
         </div>
       ))}
     </dl>
@@ -105,23 +105,23 @@ export function RunItem({ item }: { item: SyncRunItemDTO }) {
     .filter(Boolean)
     .join(" · ");
   return (
-    <li className="px-3 py-2 text-sm">
+    <li className="px-3 py-2.5 text-sm">
       <div className="flex items-center gap-2">
         <Badge tone={OUTCOME_TONE[item.outcome]}>{item.outcome}</Badge>
         <span className="min-w-0 flex-1 truncate" title={item.name}>{item.name}</span>
         {item.url && (
-          <a href={item.url} target="_blank" rel="noopener noreferrer" className="text-slate-400 hover:text-slate-700" aria-label={`Open ${item.name}`}>
+          <a href={item.url} target="_blank" rel="noopener noreferrer" className="rounded p-1 text-slate-400 hover:text-slate-700" aria-label={`Open ${item.name}`}>
             <ExternalLink className="h-3.5 w-3.5" />
           </a>
         )}
       </div>
-      {item.url && <p className="mt-0.5 truncate text-xs text-slate-400" title={item.url}>{item.url}</p>}
-      {item.message && <p className={`mt-0.5 text-xs ${item.outcome === "failed" ? "text-red-600" : "text-slate-500"}`}>{item.message}</p>}
-      {meta && <p className="mt-0.5 text-[11px] text-slate-400">{meta}</p>}
+      {item.url && <p className="mt-1 truncate text-xs text-slate-500" title={item.url}>{item.url}</p>}
+      {item.message && <p className={`mt-1 text-xs ${item.outcome === "failed" ? "text-red-700" : "text-slate-500"}`}>{item.message}</p>}
+      {meta && <p className="mt-1 text-xs text-slate-500">{meta}</p>}
       {item.detail && (
-        <details className="mt-1 text-xs text-slate-500">
+        <details className="mt-1.5 text-xs text-slate-500">
           <summary className="cursor-pointer select-none">Technical details</summary>
-          <pre className="mt-1 whitespace-pre-wrap break-words rounded bg-slate-50 px-2 py-1.5 text-[11px] text-slate-600">{item.detail}</pre>
+          <pre className="mt-1 rounded-md bg-slate-50 px-2.5 py-2 font-mono text-[11px] break-words whitespace-pre-wrap text-slate-700">{item.detail}</pre>
         </details>
       )}
     </li>
@@ -144,13 +144,13 @@ function FailedItems({ run }: { run: SyncRunSummaryDTO }) {
     };
   }, [run.integrationId, run.id]);
 
-  if (error) return <p role="alert" className="mt-2 text-xs text-slate-500">Could not load the failed items: {error}</p>;
-  if (items === null) return <p className="mt-2 flex items-center gap-1.5 text-xs text-slate-500" role="status"><Spinner className="h-3 w-3" /> Loading failed items…</p>;
+  if (error) return <p role="alert" className="mt-3 text-xs text-slate-500">Could not load the failed items: {error}</p>;
+  if (items === null) return <p className="mt-3 flex items-center gap-1.5 text-xs text-slate-500" role="status"><Spinner className="h-3 w-3" /> Loading failed items…</p>;
   if (items.length === 0) return null;
   return (
-    <div className="mt-3">
-      <p className="mb-1 text-xs font-medium text-slate-600">Failed items</p>
-      <ul aria-label="Failed items" className="max-h-60 divide-y divide-slate-100 overflow-y-auto rounded-lg border border-slate-200 bg-white">
+    <div className="mt-4">
+      <p className="mb-1.5 text-xs font-medium text-slate-700">Failed items</p>
+      <ul aria-label="Failed items" className="max-h-60 divide-y divide-slate-100 overflow-y-auto rounded-lg border border-slate-200">
         {items.map((item, idx) => (
           <RunItem key={idx} item={item} />
         ))}
@@ -162,29 +162,27 @@ function FailedItems({ run }: { run: SyncRunSummaryDTO }) {
 /** The most recent run of one integration, with its counts. */
 export function LastSyncCard({ run, unit }: { run: SyncRunSummaryDTO | null; unit: string }) {
   return (
-    <section className="card p-5" aria-labelledby="last-sync" aria-live="polite">
-      <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-        <h2 id="last-sync" className="font-semibold text-slate-800">Last Sync</h2>
-        {run && <RunStatusBadge status={run.status} />}
-      </div>
-      {run ? (
-        <>
-          <RunCounts run={run} unit={unit} />
-          <p className="mt-2 text-xs text-slate-500">
-            {run.status === "running" ? `Started ${formatDateTime(run.startedAt)}` : `Finished ${formatDateTime(run.completedAt ?? run.startedAt)}`}
-          </p>
-          {run.status === "running" && (
-            <div className="mt-2 h-1 overflow-hidden rounded-full bg-slate-200">
-              <div className="h-full w-1/3 animate-[pulse_1.2s_ease-in-out_infinite] rounded-full bg-brand-500" />
-            </div>
-          )}
-          {run.errorMessage && <p className="mt-2 text-sm text-red-600">{run.errorMessage}</p>}
-          {run.status !== "running" && run.filesFailed > 0 && <FailedItems key={run.id} run={run} />}
-        </>
-      ) : (
-        <p className="text-sm text-slate-500">No syncs yet. Click Sync Now to import content.</p>
-      )}
-    </section>
+    <div aria-live="polite">
+      <SectionCard title="Last sync" actions={run ? <RunStatusBadge status={run.status} /> : undefined}>
+        {run ? (
+          <>
+            <RunCounts run={run} unit={unit} />
+            <p className="mt-3 text-xs text-slate-500">
+              {run.status === "running" ? `Started ${formatDateTime(run.startedAt)}` : `Finished ${formatDateTime(run.completedAt ?? run.startedAt)}`}
+            </p>
+            {run.status === "running" && (
+              <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-slate-200">
+                <div className="h-full w-1/3 animate-[pulse_1.2s_ease-in-out_infinite] rounded-full bg-brand-600" />
+              </div>
+            )}
+            {run.errorMessage && <p className="mt-3 text-sm text-red-700">{run.errorMessage}</p>}
+            {run.status !== "running" && run.filesFailed > 0 && <FailedItems key={run.id} run={run} />}
+          </>
+        ) : (
+          <p className="text-sm text-slate-500">No syncs yet. Click Sync Now to import content.</p>
+        )}
+      </SectionCard>
+    </div>
   );
 }
 
@@ -245,19 +243,23 @@ export function FolderPicker({
       }
     >
       <nav aria-label="Folder path" className="mb-3 flex flex-wrap items-center gap-1 text-sm">
-        <button type="button" onClick={() => go([])} className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-slate-600 hover:bg-slate-100">
+        <button type="button" onClick={() => go([])} className="inline-flex items-center gap-1 rounded px-1.5 py-1 text-slate-600 hover:bg-slate-100">
           <Home className="h-3.5 w-3.5" /> {rootLabel}
         </button>
         {path.map((p, i) => (
           <span key={p.id} className="inline-flex items-center gap-1">
             <ChevronRight className="h-3.5 w-3.5 text-slate-400" />
-            <button type="button" onClick={() => go(path.slice(0, i + 1))} className="rounded px-1.5 py-0.5 text-slate-600 hover:bg-slate-100">
+            <button type="button" onClick={() => go(path.slice(0, i + 1))} className="rounded px-1.5 py-1 text-slate-600 hover:bg-slate-100">
               {p.name}
             </button>
           </span>
         ))}
       </nav>
-      {error && <p role="alert" className="mb-2 rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700">{error}</p>}
+      {error && (
+        <div className="mb-3">
+          <Alert>{error}</Alert>
+        </div>
+      )}
       {folders === null ? (
         <div className="flex items-center justify-center gap-2 py-8 text-sm text-slate-500" role="status"><Spinner /> Loading folders…</div>
       ) : folders.length === 0 ? (
@@ -266,17 +268,17 @@ export function FolderPicker({
         <ul className="max-h-72 divide-y divide-slate-100 overflow-y-auto rounded-lg border border-slate-200">
           {folders.map((f) => (
             <li key={f.id}>
-              <button type="button" onClick={() => go([...path, f])} className="flex w-full items-center gap-2 px-3 py-2 text-left text-sm hover:bg-slate-50">
-                <Folder className="h-4 w-4 text-amber-500" />
+              <button type="button" onClick={() => go([...path, f])} className="flex w-full items-center gap-2 px-3 py-2.5 text-left text-sm hover:bg-slate-50">
+                <Folder className="h-4 w-4 shrink-0 text-slate-400" />
                 <span className="flex-1 truncate">{f.name}</span>
-                <ChevronRight className="h-4 w-4 text-slate-300" />
+                <ChevronRight className="h-4 w-4 shrink-0 text-slate-400" />
               </button>
             </li>
           ))}
         </ul>
       )}
       <p className="mt-3 flex items-center gap-1.5 text-xs text-slate-500">
-        <FolderOpen className="h-3.5 w-3.5" /> Files directly in the selected folder are synced (PDF, DOCX, TXT, MD).
+        <FolderOpen className="h-3.5 w-3.5 shrink-0" /> Files directly in the selected folder are synced (PDF, DOCX, TXT, MD).
       </p>
     </Modal>
   );

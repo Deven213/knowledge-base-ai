@@ -30,9 +30,10 @@ import fs from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { predictablePasswordProblem } from "../src/lib/password-strength.mjs";
 
 export const DEFAULT_ORG_ID = "00000000-0000-4000-8000-000000000001";
-export const PASSWORD_MIN_LENGTH = 4;
+export const PASSWORD_MIN_LENGTH = 12;
 export const PASSWORD_MAX_LENGTH = 200;
 export const SCRYPT_PARAMS = { N: 32768, r: 8, p: 1 };
 /** The first schema version that has every column this script uses (users.must_change_password). */
@@ -75,7 +76,7 @@ export function passwordProblem(password, email) {
   if (password.length > PASSWORD_MAX_LENGTH) return `Use at most ${PASSWORD_MAX_LENGTH} characters.`;
   if (password.trim().toLowerCase() === String(email).trim().toLowerCase()) return "The password can't be your email address.";
   if (/^(.)\1+$/.test(password)) return "Choose a less repetitive password.";
-  return null;
+  return predictablePasswordProblem(password);
 }
 
 /** What is true of the owner account right now. Facts only: no password, no hash. */
@@ -85,6 +86,9 @@ export function inspectOwner(db, { email, password }) {
     ? db.prepare("SELECT o.id, o.name, o.status, m.role FROM memberships m JOIN organizations o ON o.id = m.org_id WHERE m.user_id = ? ORDER BY m.created_at").all(user.id)
     : [];
   const defaultWorkspace = db.prepare("SELECT id, name, status FROM organizations WHERE id = ?").get(DEFAULT_ORG_ID);
+  // Two-step verification exists from schema v16; an older database simply has none.
+  const hasMfaTable = !!db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'user_mfa'").get();
+  const twoStep = !!user && hasMfaTable && !!db.prepare("SELECT 1 FROM user_mfa WHERE user_id = ?").get(user.id);
   const otherSuperAdmins = db.prepare("SELECT COUNT(*) AS n FROM users WHERE is_platform_admin = 1 AND status = 'active' AND id IS NOT ?").get(user?.id ?? null).n;
   return {
     exists: !!user,
@@ -93,6 +97,7 @@ export function inspectOwner(db, { email, password }) {
     isSuperAdmin: user?.is_platform_admin === 1,
     mustChangePassword: user?.must_change_password === 1,
     passwordMatchesEnv: user ? verifyPassword(password, user.password_hash) : null,
+    twoStep,
     workspaces: workspaces.map((w) => ({ id: w.id, name: w.name, role: w.role, status: w.status })),
     canSignIn: !!user && user.status === "active" && workspaces.some((w) => w.status === "active"),
     defaultWorkspace: defaultWorkspace ? { name: defaultWorkspace.name, status: defaultWorkspace.status } : null,
@@ -104,7 +109,7 @@ export function inspectOwner(db, { email, password }) {
  * The changes --apply would make, in order. `blockers` are reasons nothing can be done safely (the plan is then empty);
  * `notes` are things worth knowing that need no change.
  */
-export function planRecovery(facts, { email, password, resetPassword }) {
+export function planRecovery(facts, { email, password, resetPassword, resetMfa = false }) {
   const steps = [];
   const blockers = [];
   const notes = [];
@@ -122,6 +127,10 @@ export function planRecovery(facts, { email, password, resetPassword }) {
     }
   }
   if (facts.exists && facts.status === "disabled") steps.push({ code: "enable-account", text: "enable the disabled account" });
+  if (resetMfa) {
+    if (facts.twoStep) steps.push({ code: "reset-mfa", text: "remove two-step verification (the authenticator and every recovery code) and end the account's open sessions" });
+    else notes.push("--reset-mfa: the account has no two-step verification, so there is nothing to remove.");
+  }
 
   const needsWorkspace = !facts.canSignIn || !facts.workspaces.some((w) => w.status === "active");
   if (needsWorkspace) {
@@ -138,10 +147,10 @@ export function planRecovery(facts, { email, password, resetPassword }) {
  * Inspects, and with `apply` makes the planned changes in one transaction. Returns what was found, the plan and what
  * was done. Never reads or writes anything but the owner's own user row, its memberships and sessions, and one audit row.
  */
-export function recoverOwner(db, { email, password, name = null, apply = false, resetPassword = false, params = SCRYPT_PARAMS }) {
+export function recoverOwner(db, { email, password, name = null, apply = false, resetPassword = false, resetMfa = false, params = SCRYPT_PARAMS }) {
   email = normalizeEmail(email);
   const before = inspectOwner(db, { email, password });
-  const plan = planRecovery(before, { email, password, resetPassword });
+  const plan = planRecovery(before, { email, password, resetPassword, resetMfa });
   if (!apply || plan.blockers.length || plan.steps.length === 0) return { applied: false, before, plan, after: before };
 
   db.transaction(() => {
@@ -162,6 +171,13 @@ export function recoverOwner(db, { email, password, name = null, apply = false, 
       db.prepare("UPDATE users SET password_hash = ?, must_change_password = 0, temp_password_expires_at = NULL, password_changed_at = NULL WHERE id = ?").run(hashPassword(password, params), userId);
       db.prepare("DELETE FROM auth_sessions WHERE user_id = ?").run(userId);
       done.loginReset = true;
+    }
+    if (has("reset-mfa")) {
+      db.prepare("DELETE FROM mfa_recovery_codes WHERE user_id = ?").run(userId);
+      db.prepare("DELETE FROM mfa_challenges WHERE user_id = ?").run(userId);
+      db.prepare("DELETE FROM user_mfa WHERE user_id = ?").run(userId);
+      db.prepare("DELETE FROM auth_sessions WHERE user_id = ?").run(userId);
+      done.mfaReset = true;
     }
     if (has("enable-account")) {
       db.prepare("UPDATE users SET status = 'active' WHERE id = ?").run(userId);
@@ -203,9 +219,9 @@ function describe(facts, email) {
 
 export async function main(argv = process.argv.slice(2), env = process.env, print = console.log) {
   const flags = new Set(argv);
-  const unknown = argv.filter((a) => !["--apply", "--reset-password", "--help"].includes(a));
+  const unknown = argv.filter((a) => !["--apply", "--reset-password", "--reset-mfa", "--help"].includes(a));
   if (flags.has("--help") || unknown.length) {
-    print("Usage: npm run owner:recover [-- --apply] [--reset-password]\n  (no flags) dry run: report only, change nothing\n  --apply           make the changes listed by the dry run\n  --reset-password  also replace the stored password with BOOTSTRAP_OWNER_PASSWORD");
+    print("Usage: npm run owner:recover [-- --apply] [--reset-password] [--reset-mfa]\n  (no flags) dry run: report only, change nothing\n  --apply           make the changes listed by the dry run\n  --reset-password  also replace the stored password with BOOTSTRAP_OWNER_PASSWORD\n  --reset-mfa       also remove the owner's two-step verification (lost phone AND recovery codes)");
     return unknown.length ? 2 : 0;
   }
 
@@ -235,7 +251,7 @@ export async function main(argv = process.argv.slice(2), env = process.env, prin
     }
 
     const apply = flags.has("--apply");
-    const options = { email, password, name: env.BOOTSTRAP_OWNER_NAME ?? null, resetPassword: flags.has("--reset-password") };
+    const options = { email, password, name: env.BOOTSTRAP_OWNER_NAME ?? null, resetPassword: flags.has("--reset-password"), resetMfa: flags.has("--reset-mfa") };
     const dry = recoverOwner(db, { ...options, apply: false });
     for (const line of describe(dry.before, email)) print(line);
     for (const note of dry.plan.notes) print(`Note: ${note}`);

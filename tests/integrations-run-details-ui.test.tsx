@@ -115,7 +115,7 @@ describe("Sync history details", () => {
     apiMock.syncRunDetail.mockResolvedValue(detail([unchangedItem, failedItem, emptyItem], { filesFailed: 1 }));
     render(<SyncHistory runs={[run()]} unit="pages" />);
 
-    fireEvent.click(screen.getByRole("button", { name: "Details" }));
+    fireEvent.click(screen.getByRole("button", { name: /^Details of the sync of/ }));
 
     const dialog = await screen.findByRole("dialog");
     await waitFor(() => expect(within(dialog).getAllByRole("listitem")).toHaveLength(3));

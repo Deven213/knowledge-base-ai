@@ -7,6 +7,8 @@ import "server-only";
 // In memory: fine for one server; a shared store is needed once the app runs on several.
 
 export class FailureThrottle {
+  /** The most keys remembered at once (about a few MB at most). */
+  static readonly MAX_ENTRIES = 20_000;
   private readonly entries = new Map<string, { count: number; resetAt: number }>();
 
   constructor(
@@ -25,6 +27,11 @@ export class FailureThrottle {
   recordFailure(keys: string[]): void {
     const now = this.now();
     if (this.entries.size > 5000) this.prune(now); // keep memory bounded
+    // A flood of made-up emails must not grow memory without limit even while every entry is still live: drop the oldest first.
+    for (const key of this.entries.keys()) {
+      if (this.entries.size < FailureThrottle.MAX_ENTRIES) break;
+      this.entries.delete(key);
+    }
     for (const key of keys) {
       const entry = this.entries.get(key);
       if (!entry || entry.resetAt <= now) this.entries.set(key, { count: 1, resetAt: now + this.windowMs });
@@ -62,8 +69,22 @@ export function throttleKeys(request: Request, trustedHops: number, email?: stri
 }
 
 // One throttle for the whole server process, kept across dev hot-reloads.
-const globalForThrottle = globalThis as unknown as { __kbLoginThrottle?: FailureThrottle; __kbPasswordChangeThrottle?: FailureThrottle };
+const globalForThrottle = globalThis as unknown as {
+  __kbLoginThrottle?: FailureThrottle;
+  __kbPasswordChangeThrottle?: FailureThrottle;
+  __kbMfaThrottle?: FailureThrottle;
+  __kbMfaManageThrottle?: FailureThrottle;
+};
 export const loginThrottle: FailureThrottle = (globalForThrottle.__kbLoginThrottle ??= new FailureThrottle());
 
 /** Wrong "current password" attempts when changing a password (per account and per client): 10 in 15 minutes. */
 export const passwordChangeThrottle: FailureThrottle = (globalForThrottle.__kbPasswordChangeThrottle ??= new FailureThrottle(10, 15 * 60_000));
+
+/**
+ * Wrong two-step codes at sign-in (per account and per client): 5 in 15 minutes, across every sign-in attempt. A six-digit code has few
+ * possibilities, so this is stricter than the password limit; five wrong codes also end the one sign-in attempt (mfa.ts).
+ */
+export const mfaThrottle: FailureThrottle = (globalForThrottle.__kbMfaThrottle ??= new FailureThrottle(5, 15 * 60_000));
+
+/** Wrong password or code while a signed-in person manages their two-step verification (turn on, off, new recovery codes): 10 in 15 minutes. */
+export const mfaManageThrottle: FailureThrottle = (globalForThrottle.__kbMfaManageThrottle ??= new FailureThrottle(10, 15 * 60_000));

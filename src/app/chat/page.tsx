@@ -2,18 +2,19 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Bot, FileUp, Info, LayoutDashboard, Menu, MessageCircle, Sparkles, Upload, X } from "lucide-react";
-import { BackButton } from "@/components/BackButton";
+import { FileUp, Menu, MessageCircle, Upload, X } from "lucide-react";
 import { ChatSidebar } from "@/components/chat/ChatSidebar";
+import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { useFeatures } from "@/components/features/FeatureProvider";
 import { Composer, useAttachments } from "@/components/chat/Composer";
 import { describeSource, KnowledgeSourcePicker, SourceIcon } from "@/components/chat/KnowledgeSourcePicker";
 import { UserDetailsModal } from "@/components/chat/UserDetailsModal";
 import { AssistantBubble, FailedAssistantBubble, PendingAssistantBubble, UserBubble } from "@/components/chat/MessageBubble";
 import { APP_NAME } from "@/components/Logo";
-import { Alert, Modal, Spinner } from "@/components/ui";
+import { ThemeToggle } from "@/components/theme/ThemeToggle";
+import { Alert, Modal, Skeleton, Spinner } from "@/components/ui";
 import { api } from "@/lib/api";
-import { loadProfile, markPrompted, saveProfile, wasPrompted, type UserChatProfile } from "@/lib/chat/user-chat-profile";
+import { loadProfile, markPrompted, saveProfile, type UserChatProfile } from "@/lib/chat/user-chat-profile";
 import { ALL_SCOPE, scopeKey, sourceCountLabel, type KnowledgeScope, type KnowledgeSourceDTO } from "@/lib/knowledge-scope";
 import { DEFAULT_LANGUAGE, LANGUAGE_CODES } from "@/lib/languages";
 import type { AISettingsDTO, AttachmentDTO, ConversationSummaryDTO, MessageDTO } from "@/lib/types";
@@ -94,13 +95,10 @@ export default function ChatPage() {
       .catch(() => setVoice({ tts: false, stt: false }));
   }, []);
 
-  // First visit in this session: let the chat render, then offer the optional details sheet.
+  // The optional details are never forced on anyone: chat opens ready to type, and "Add your details" under the box opens the sheet.
   useEffect(() => {
     const saved = loadProfile();
     if (saved) queueMicrotask(() => setProfile(saved));
-    if (wasPrompted()) return;
-    const t = setTimeout(() => setDetailsOpen(true), 400);
-    return () => clearTimeout(t);
   }, []);
 
   // New answers start in the language last chosen on any response (per browser; English by default).
@@ -123,7 +121,7 @@ export default function ChatPage() {
     }
   }
   function closeDetails() {
-    markPrompted(); // not shown again in this session (it can be reopened from below the input)
+    markPrompted(); // remembered for this session (it can be reopened from below the input)
     setDetailsOpen(false);
     document.getElementById("chat-input")?.focus(); // the input is outside the sheet, so it can take focus right away
   }
@@ -140,7 +138,18 @@ export default function ChatPage() {
   const [error, setError] = useState<string | null>(null);
   const [suggestions, setSuggestions] = useState<string[] | null>(null);
   const [sidebarOpen, setSidebarOpen] = useState(false);
+  /** The chat waiting for the person to confirm its deletion (null = no dialog). */
+  const [chatToDelete, setChatToDelete] = useState<ConversationSummaryDTO | null>(null);
   const endRef = useRef<HTMLDivElement>(null);
+
+  // `/chat?conversation=<id>` (a link from the dashboard's recent activity) opens that chat. Read once, then the address is cleaned.
+  useEffect(() => {
+    const id = new URLSearchParams(window.location.search).get("conversation");
+    if (!id) return;
+    window.history.replaceState(null, "", window.location.pathname);
+    void openConversation(id);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once, on arrival
+  }, []);
 
   const refreshConversations = useCallback(
     (q: string) =>
@@ -221,15 +230,12 @@ export default function ChatPage() {
     }
   }
 
+  /** Runs when the person confirms in the dialog. A failure is thrown so the dialog shows it and stays open. */
   async function deleteConversation(c: ConversationSummaryDTO) {
-    if (!confirm(`Delete the chat "${c.title}"?`)) return;
-    try {
-      await api.deleteConversation(c.id);
-      if (c.id === activeId) newChat();
-      void refreshConversations(search);
-    } catch (err) {
-      setError((err as Error).message);
-    }
+    await api.deleteConversation(c.id);
+    if (c.id === activeId) newChat();
+    void refreshConversations(search);
+    setChatToDelete(null);
   }
 
   async function ask(text: string) {
@@ -324,7 +330,7 @@ export default function ChatPage() {
   const showWelcome = messages.length === 0 && !pending && !loadingConversation;
 
   return (
-    <div className="flex h-dvh overflow-hidden">
+    <div className="flex h-dvh overflow-hidden bg-slate-50 text-slate-900">
       {/* History sidebar */}
       <aside className="hidden w-72 shrink-0 border-r border-slate-200 lg:block">
         <ChatSidebar
@@ -334,7 +340,7 @@ export default function ChatPage() {
           onSearch={setSearch}
           onSelect={(id) => void openConversation(id)}
           onNew={newChat}
-          onDelete={(c) => void deleteConversation(c)}
+          onDelete={setChatToDelete}
         />
       </aside>
       {sidebarOpen && (
@@ -356,7 +362,10 @@ export default function ChatPage() {
               onSearch={setSearch}
               onSelect={(id) => void openConversation(id)}
               onNew={newChat}
-              onDelete={(c) => void deleteConversation(c)}
+              onDelete={(c) => {
+                setSidebarOpen(false);
+                setChatToDelete(c);
+              }}
             />
           </aside>
         </div>
@@ -399,8 +408,6 @@ export default function ChatPage() {
           <button type="button" className="btn btn-ghost p-2 lg:hidden" aria-label="Open chat history" onClick={() => setSidebarOpen(true)}>
             <Menu className="h-5 w-5" />
           </button>
-          <BackButton className="shrink-0" labelClassName="hidden sm:inline" />
-          <div className="h-5 w-px shrink-0 bg-slate-200" aria-hidden="true" />
           <div className="flex min-w-0 flex-1 items-center gap-2">
             {kbAvailable && sources && (
               <>
@@ -409,37 +416,8 @@ export default function ChatPage() {
               </>
             )}
           </div>
-          {activeProvider && (
-            <Link
-              href={features.ai_model_settings ? "/admin/ai-models" : "#"}
-              aria-disabled={!features.ai_model_settings}
-              onClick={(e) => !features.ai_model_settings && e.preventDefault()}
-              title={features.ai_model_settings ? "AI model that writes the answers (click to change)" : "AI model that writes the answers"}
-              className={`hidden shrink-0 items-center gap-1.5 rounded-full border border-slate-200 px-2.5 py-1 text-xs text-slate-600 sm:flex ${features.ai_model_settings ? "hover:bg-slate-50" : "cursor-default"}`}
-            >
-              <Bot className="h-3.5 w-3.5" />
-              <span className="text-slate-400">Model:</span>
-              {activeProvider.label}
-              <span className={`h-1.5 w-1.5 rounded-full ${activeProvider.ready ? "bg-emerald-500" : "bg-amber-500"}`} />
-            </Link>
-          )}
-          <Link href="/app" className="btn btn-outline shrink-0 px-2.5 py-1.5 text-xs" title="Open the admin panel">
-            <LayoutDashboard className="h-3.5 w-3.5" />
-            <span className="hidden sm:inline">Admin</span>
-          </Link>
+          <ThemeToggle />
         </header>
-
-        {kbAvailable && sources && (
-          <div className="border-b border-slate-100 bg-slate-50/80 px-3 py-1.5 sm:px-5" role="status">
-            <p className="mx-auto flex max-w-5xl items-start gap-1.5 text-xs text-slate-600">
-              <Info className="mt-px h-3.5 w-3.5 shrink-0 text-blue-500" />
-              <span className="min-w-0">
-                You are chatting with: <span className="font-semibold break-all text-slate-800">{selectedSource.label}</span>. {sourceText.banner}
-                {selectedSource.count === 0 && " It has no indexed content right now, so answers can't use it."}
-              </span>
-            </p>
-          </div>
-        )}
 
         <div className="flex-1 overflow-y-auto">
           <div className="mx-auto max-w-5xl space-y-5 px-4 py-6 sm:px-6">
@@ -456,8 +434,10 @@ export default function ChatPage() {
             )}
 
             {showWelcome && !kbAvailable && (
-              <div className="card flex flex-col items-center px-6 py-10 text-center">
-                <Upload className="mb-3 h-8 w-8 text-slate-400" />
+              <div className="card mx-auto flex max-w-xl flex-col items-center px-6 py-10 text-center">
+                <div className="mb-3 flex h-11 w-11 items-center justify-center rounded-xl bg-slate-100 text-slate-500">
+                  <Upload className="h-5 w-5" />
+                </div>
                 <p className="font-medium">The Knowledge Base is turned off</p>
                 <p className="mt-1 max-w-md text-sm text-slate-500">
                   Chat can&apos;t search your documents right now. You can still attach files or images to a message and ask about them.
@@ -466,8 +446,10 @@ export default function ChatPage() {
             )}
 
             {showWelcome && kbAvailable && sources && totalDocuments === 0 && ai && (
-              <div className="card flex flex-col items-center px-6 py-10 text-center">
-                <Upload className="mb-3 h-8 w-8 text-slate-400" />
+              <div className="card mx-auto flex max-w-xl flex-col items-center px-6 py-10 text-center">
+                <div className="mb-3 flex h-11 w-11 items-center justify-center rounded-xl bg-slate-100 text-slate-500">
+                  <Upload className="h-5 w-5" />
+                </div>
                 <p className="font-medium">No documents yet</p>
                 <p className="mt-1 text-sm text-slate-500">Upload PDF, DOCX or TXT files to start asking questions.</p>
                 {features.documents && (
@@ -479,42 +461,46 @@ export default function ChatPage() {
             )}
 
             {showWelcome && kbAvailable && totalDocuments > 0 && (
-              <section className="rounded-xl border border-blue-100 bg-blue-50/60 p-5">
-                <h2 className="flex items-center gap-2 font-semibold text-slate-800">
-                  <Sparkles className="h-4.5 w-4.5 text-blue-600" /> Suggested Questions
-                </h2>
-                <p className="mt-1 mb-3 text-sm text-slate-600">
-                  Here are some questions you might want to ask about your uploaded documents:
-                </p>
+              <section className="mx-auto max-w-2xl pt-6 text-center sm:pt-14">
+                <div className="mx-auto mb-4 flex h-11 w-11 items-center justify-center rounded-xl bg-brand-50 text-brand-700">
+                  <MessageCircle className="h-5 w-5" aria-hidden />
+                </div>
+                <h2 className="text-2xl font-semibold tracking-tight text-slate-900">What would you like to know?</h2>
+                <p className="mt-1.5 text-sm text-slate-500">Ask about your documents. Answers show the pages they came from.</p>
                 {suggestions === null ? (
-                  <div className="flex items-center gap-2 py-2 text-sm text-slate-500">
-                    <Spinner /> Generating suggestions…
-                  </div>
-                ) : suggestions.length === 0 ? (
-                  <p className="text-sm text-slate-500">Ask anything about your documents below.</p>
-                ) : (
-                  <ul className="space-y-2">
-                    {suggestions.map((q) => (
-                      <li key={q}>
-                        <button
-                          type="button"
-                          onClick={() => void ask(q)}
-                          className="flex w-full items-center gap-2.5 rounded-lg border border-slate-200 bg-white px-3.5 py-2.5 text-left text-sm text-slate-700 transition-colors hover:border-blue-300 hover:bg-blue-50"
-                        >
-                          <MessageCircle className="h-4 w-4 shrink-0 text-slate-400" />
-                          {q}
-                        </button>
-                      </li>
+                  <div className="mt-8 space-y-2" role="status" aria-label="Finding questions to try">
+                    {[0, 1, 2].map((i) => (
+                      <Skeleton key={i} className="h-11 w-full rounded-lg" />
                     ))}
-                  </ul>
+                  </div>
+                ) : (
+                  suggestions.length > 0 && (
+                    <div className="mt-8 text-left">
+                      <p className="mb-2 text-xs font-medium text-slate-500">Try asking</p>
+                      <ul className="space-y-2">
+                        {suggestions.map((q) => (
+                          <li key={q}>
+                            <button
+                              type="button"
+                              onClick={() => void ask(q)}
+                              className="flex w-full items-center gap-2.5 rounded-lg border border-slate-200 bg-white px-3.5 py-3 text-left text-sm text-slate-700 transition-colors hover:border-brand-500/50 hover:bg-slate-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-500"
+                            >
+                              <MessageCircle className="h-4 w-4 shrink-0 text-slate-400" aria-hidden />
+                              {q}
+                            </button>
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  )
                 )}
-                <p className="mt-3 text-center text-xs text-slate-500">Click on any question to start a conversation about your documents</p>
               </section>
             )}
 
             {loadingConversation && (
-              <div className="flex justify-center py-10 text-slate-400">
-                <Spinner className="h-6 w-6" />
+              <div className="space-y-4" role="status" aria-label="Opening chat">
+                <Skeleton className="ml-auto h-10 w-2/5 rounded-2xl" />
+                <Skeleton className="h-40 w-full max-w-4xl rounded-xl" />
               </div>
             )}
 
@@ -559,6 +545,22 @@ export default function ChatPage() {
 
         <UserDetailsModal open={detailsOpen} initial={profile} onSave={saveDetails} onDismiss={closeDetails} />
 
+        {/* Deleting a chat is confirmed in the page (a browser's own confirm() is not shown by every browser, which left the button dead). */}
+        {chatToDelete && (
+          <ConfirmDialog
+            key={chatToDelete.id}
+            title="Delete this chat?"
+            confirmLabel="Delete chat"
+            tone="danger"
+            onConfirm={() => deleteConversation(chatToDelete)}
+            onCancel={() => setChatToDelete(null)}
+          >
+            <p className="text-sm text-slate-600">
+              <span className="font-semibold text-slate-800">{chatToDelete.title}</span> and all of its answers will be removed. This can&apos;t be undone.
+            </p>
+          </ConfirmDialog>
+        )}
+
         <Modal
           open={!!scopeChange}
           title="Change knowledge source for this chat?"
@@ -598,11 +600,12 @@ export default function ChatPage() {
               <p className="mb-1.5 flex min-w-0 items-center gap-1.5 px-1 text-xs text-slate-500" aria-live="polite">
                 <SourceIcon type={selectedSource.scope.type} size="sm" />
                 <span className="truncate">{sourceText.indicator}</span>
+                {selectedSource.count === 0 && <span className="shrink-0 text-amber-700">· nothing indexed yet, so answers can&apos;t use it</span>}
               </p>
             ) : undefined
           }
           footer={
-            <p className="mt-1.5 text-center text-[11px] text-slate-400">
+            <p className="mt-1.5 text-center text-[11px] text-slate-500">
               {APP_NAME} · Answers are generated from your documents and may contain mistakes. Check the cited sources. ·{" "}
               <button type="button" onClick={() => setDetailsOpen(true)} className="font-medium text-slate-500 underline-offset-2 hover:text-slate-700 hover:underline">
                 {profile ? "Edit your details" : "Add your details"}

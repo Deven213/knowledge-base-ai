@@ -1,6 +1,7 @@
 import "server-only";
 import { z } from "zod";
-import { aiResponseSchema, CALLOUT_TYPES, SECTION_KINDS, type AIResponse, type AIResponseSection, type CalloutType, type SectionKind } from "@/lib/ai-response";
+import { aiResponseSchema, CALLOUT_TYPES, SECTION_KINDS, type AIGroup, type AIResponse, type AIResponseSection, type CalloutType, type SectionKind } from "@/lib/ai-response";
+import { normalizeDigits } from "@/lib/digits";
 export { buildSources } from "@/lib/ai-response";
 
 /**
@@ -21,7 +22,7 @@ export const RESPONSE_JSON_SCHEMA = {
       items: {
         type: "object",
         additionalProperties: false,
-        required: ["title", "tab", "kind", "content", "bullets", "numbered", "table", "callout", "citations"],
+        required: ["title", "tab", "kind", "content", "bullets", "numbered", "display", "groups", "table", "callout", "citations"],
         properties: {
           title: { type: "string" },
           tab: { type: "string", description: "1-3 word topic tab label for this section, in the answer language" },
@@ -29,6 +30,20 @@ export const RESPONSE_JSON_SCHEMA = {
           content: { type: "string", description: "Explanation paragraph; empty string if not needed" },
           bullets: { type: "array", items: { type: "string" } },
           numbered: { type: "boolean", description: "true if the bullets are ordered steps" },
+          display: { type: "string", enum: ["list", "questions"], description: "\"questions\" when the bullets are questions to ask or checks to make; otherwise \"list\"" },
+          groups: {
+            type: "array",
+            description: "Only for a side-by-side comparison of 2 to 4 things: one entry per thing compared. Empty array otherwise",
+            items: {
+              type: "object",
+              additionalProperties: false,
+              required: ["label", "bullets"],
+              properties: {
+                label: { type: "string", description: "The thing compared (for example a drug, a form or an option)" },
+                bullets: { type: "array", items: { type: "string" } },
+              },
+            },
+          },
           table: {
             type: "object",
             additionalProperties: false,
@@ -44,7 +59,7 @@ export const RESPONSE_JSON_SCHEMA = {
             additionalProperties: false,
             required: ["type", "label", "text"],
             properties: {
-              type: { type: "string", enum: ["none", "info", "important", "warning", "critical", "quote"] },
+              type: { type: "string", enum: ["none", "info", "ok", "important", "warning", "critical", "quote"] },
               label: { type: "string", description: "Short heading such as \"What to say\" or \"Example\"; empty string for the default" },
               text: { type: "string" },
             },
@@ -77,6 +92,8 @@ const rawSchema = z.object({
         content: z.string().optional(),
         bullets: z.array(z.unknown()).optional(),
         numbered: z.boolean().optional(),
+        display: z.string().optional(),
+        groups: z.array(z.object({ label: z.string().optional(), bullets: z.array(z.unknown()).optional() })).nullish(),
         table: z.object({ headers: z.array(z.unknown()).optional(), rows: z.array(z.array(z.unknown())).optional() }).nullish(),
         callout: z.object({ type: z.string().optional(), label: z.string().optional(), text: z.string().optional() }).nullish(),
         citations: z.array(z.unknown()).optional(),
@@ -104,9 +121,13 @@ export function parseModelJson(text: string): unknown {
 
 const clean = (s: unknown, max: number): string | undefined => {
   if (typeof s !== "string") return undefined;
-  const v = s.replace(/\s+\n/g, "\n").trim().slice(0, max);
+  // Western digits only: a model answering in Gujarati or Hindi sometimes writes a source marker as [૨], which would no longer link to its source.
+  const v = normalizeDigits(s).replace(/\s+\n/g, "\n").trim().slice(0, max);
   return v || undefined;
 };
+
+/** A point that is a question: it ends with a question mark (not counting a source marker, bold marks or a closing quote or bracket). */
+const isQuestion = (b: string): boolean => /[?？]["”’')\]]*$/.test(b.replace(/\s*\[\d+(?:\s*[,–-]\s*\d+)*\]/g, "").replace(/\*\*/g, "").trim());
 
 const CALLOUTS: readonly string[] = CALLOUT_TYPES;
 const KINDS: readonly string[] = SECTION_KINDS;
@@ -120,6 +141,19 @@ function normalizeTable(t: { headers?: unknown[]; rows?: unknown[][] } | null | 
     .filter((r) => r.some(Boolean))
     .slice(0, 20);
   return rows.length ? { headers, rows } : undefined;
+}
+
+/**
+ * Comparison groups: a label and 1–12 points each. A comparison needs 2 to 4 things, so fewer than two usable groups is not a
+ * comparison: their points are handed back (`orphans`) to be kept as the section's own bullets, never dropped.
+ */
+function normalizeGroups(raw: { label?: string; bullets?: unknown[] }[] | null | undefined): { groups?: AIGroup[]; orphans: string[] } {
+  const usable = (raw ?? [])
+    .map((g) => ({ label: clean(g.label, 120), bullets: (g.bullets ?? []).map((b) => clean(b, 1000)).filter((b): b is string => !!b).slice(0, 12) }))
+    .filter((g): g is AIGroup => !!g.label && g.bullets.length > 0)
+    .slice(0, 4);
+  if (usable.length >= 2) return { groups: usable, orphans: [] };
+  return { orphans: usable.flatMap((g) => g.bullets) };
 }
 
 /**
@@ -141,7 +175,9 @@ export function normalizeModelAnswer(
     .flatMap((s): AIResponseSection[] => {
       const title = clean(s.title, 200);
       if (!title) return [];
-      const bullets = (s.bullets ?? []).map((b) => clean(b, 1000)).filter((b): b is string => !!b).slice(0, 25);
+      const { groups, orphans } = normalizeGroups(s.groups);
+      const bullets = [...(s.bullets ?? []).map((b) => clean(b, 1000)), ...orphans].filter((b): b is string => !!b).slice(0, 25);
+      const display = s.display?.toLowerCase();
       const calloutType = s.callout?.type?.toLowerCase();
       const calloutText = clean(s.callout?.text, 1500);
       const calloutLabel = clean(s.callout?.label, 40);
@@ -158,6 +194,9 @@ export function normalizeModelAnswer(
           content: clean(s.content, 4000),
           bullets: bullets.length ? bullets : undefined,
           ...(bullets.length > 1 && s.numbered === true ? { numbered: true } : {}),
+          // The question-mark list is for questions only: a list of tasks or statements is shown as ordinary points, never dressed up as questions.
+          ...(bullets.length > 0 && display === "questions" && bullets.every(isQuestion) ? { display: "questions" as const } : {}),
+          ...(groups ? { groups } : {}),
           ...(table ? { table } : {}),
           callout:
             calloutType && CALLOUTS.includes(calloutType) && calloutText
@@ -190,6 +229,10 @@ export function structuredToText(a: Omit<AIResponse, "sources" | "language">): s
     lines.push(`${i + 1}. ${s.title}`);
     if (s.content) lines.push(s.content);
     (s.bullets ?? []).forEach((b, j) => lines.push(s.numbered ? `${j + 1}. ${b}` : `- ${b}`));
+    for (const g of s.groups ?? []) {
+      lines.push(`${g.label}:`);
+      g.bullets.forEach((b) => lines.push(`- ${b}`));
+    }
     if (s.table) {
       lines.push(s.table.headers.join(" | "));
       for (const row of s.table.rows) lines.push(row.join(" | "));

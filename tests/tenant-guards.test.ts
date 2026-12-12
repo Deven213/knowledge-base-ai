@@ -20,12 +20,14 @@ function walk(dir: string, filter: (f: string) => boolean): string[] {
 const routeFiles = walk("src/app/api", (f) => f.endsWith("/route.ts"));
 const sourceFiles = walk("src", (f) => /\.(ts|tsx)$/.test(f));
 
-/** The only routes that work without a session: they ARE how a session starts or ends. */
+/** The only routes that work without a session: they ARE how a session starts or ends, plus the health check. */
 const PUBLIC_ROUTES = [
   "src/app/api/auth/accept-invite/route.ts", // an invited person has no account yet
   "src/app/api/auth/demo/route.ts", // one-click demo sign-in (404 unless enabled)
   "src/app/api/auth/login/route.ts",
   "src/app/api/auth/logout/route.ts",
+  "src/app/api/auth/mfa/verify/route.ts", // the second step of signing in (redeems the single-use challenge from the password step)
+  "src/app/api/health/route.ts", // uptime monitors and the load balancer: answers "ok" or "unavailable" and nothing else
 ];
 
 describe("every API route is tenant-guarded", () => {
@@ -33,7 +35,7 @@ describe("every API route is tenant-guarded", () => {
     expect(routeFiles.length).toBeGreaterThanOrEqual(35);
   });
 
-  it("only the four sign-in routes are public, and each says so", () => {
+  it("only the sign-in routes and the health check are public, and each says so", () => {
     const declaredPublic = routeFiles.filter((f) => /^\/\/ public-route:/m.test(read(f)));
     expect(declaredPublic.sort()).toEqual([...PUBLIC_ROUTES].sort());
   });
@@ -69,6 +71,11 @@ describe("every API route is tenant-guarded", () => {
       [
         "src/app/api/auth/change-password/route.ts",
         "src/app/api/auth/me/route.ts",
+        "src/app/api/auth/mfa/disable/route.ts",
+        "src/app/api/auth/mfa/enable/route.ts",
+        "src/app/api/auth/mfa/recovery-codes/route.ts",
+        "src/app/api/auth/mfa/route.ts",
+        "src/app/api/auth/mfa/setup/route.ts",
         "src/app/api/auth/switch-org/route.ts",
         "src/app/api/features/route.ts",
         "src/app/api/settings/ai/route.ts",

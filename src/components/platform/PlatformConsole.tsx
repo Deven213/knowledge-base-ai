@@ -4,7 +4,9 @@ import { useEffect, useState } from "react";
 import { Building2, Plus, ScrollText } from "lucide-react";
 import { api } from "@/lib/api";
 import type { CreatedCustomerDTO, PlatformOrganizationDTO, SessionDTO } from "@/lib/types";
-import { Alert, Badge, EmptyState, formatDate, Spinner } from "../ui";
+import { ResponsiveTable, RowsSkeleton, type TableColumn } from "../settings/ResponsiveTable";
+import { TAB_LIST, TAB_SCROLLER, tabClass } from "../settings/SettingsTabs";
+import { Alert, Badge, EmptyState, Field, formatDate, SectionCard, Spinner } from "../ui";
 import { AuditPanel } from "./AuditPanel";
 import { CredentialsCard } from "./CredentialsCard";
 import { OrganizationPanel } from "./OrganizationPanel";
@@ -26,6 +28,16 @@ function activationBadge(o: PlatformOrganizationDTO) {
 
 /** One identifier per customer being created: if the same request is sent twice (a retry), the server creates nothing new. */
 const newRequestId = () => globalThis.crypto.randomUUID();
+
+/** A workspace's status: whether it is open or suspended, and where its Customer Admin is with their first sign-in. */
+function StatusBadges({ o }: { o: PlatformOrganizationDTO }) {
+  return (
+    <span className="flex flex-wrap items-center gap-1.5">
+      <Badge tone={o.status === "suspended" ? "red" : "green"}>{o.status === "suspended" ? "Suspended" : "Active"}</Badge>
+      {activationBadge(o)}
+    </span>
+  );
+}
 
 /**
  * The Super Admin's console: every customer workspace, creating a customer with its first Customer Admin,
@@ -82,18 +94,54 @@ export function PlatformConsole() {
     }
   }
 
-  const tabClass = (active: boolean) =>
-    `inline-flex items-center gap-2 border-b-2 px-3 py-2 text-sm font-medium ${active ? "border-brand-600 text-brand-700" : "border-transparent text-slate-500 hover:text-slate-800"}`;
+  const customerColumns: TableColumn<PlatformOrganizationDTO>[] = [
+    {
+      id: "customer",
+      header: "Customer",
+      className: "max-w-0 w-1/3",
+      cell: (o) => (
+        <button
+          type="button"
+          className="block w-full min-w-0 rounded text-left focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-500"
+          aria-label={`Open ${o.name}`}
+          onClick={(e) => {
+            e.stopPropagation(); // the row opens it too; one click must not open it twice
+            setSelected(o.id);
+          }}
+        >
+          <span className="block truncate font-medium text-slate-900" title={o.name}>
+            {o.name}
+          </span>
+          {o.reference && <span className="block truncate text-xs text-slate-500">{o.reference}</span>}
+        </button>
+      ),
+    },
+    {
+      id: "status",
+      header: "Status",
+      cell: (o) => (
+        <div className="space-y-1">
+          <StatusBadges o={o} />
+          {o.activation.loginId && <p className="text-xs text-slate-500">login ID {o.activation.loginId}</p>}
+        </div>
+      ),
+    },
+    { id: "people", header: "People", className: "text-right tabular-nums", cell: (o) => o.memberCount },
+    { id: "created", header: "Created", className: "whitespace-nowrap text-slate-500", cell: (o) => formatDate(o.createdAt) },
+    { id: "signin", header: "Last sign-in", className: "whitespace-nowrap text-slate-500", cell: (o) => (o.lastLoginAt ? formatDate(o.lastLoginAt) : "No sign-ins yet") },
+  ];
 
   return (
-    <div className="space-y-5">
-      <div className="flex gap-1 border-b border-slate-200" role="tablist" aria-label="Super Admin sections">
-        <button type="button" role="tab" aria-selected={tab === "customers"} className={tabClass(tab === "customers")} onClick={() => setTab("customers")}>
-          <Building2 className="h-4 w-4" /> Customers
-        </button>
-        <button type="button" role="tab" aria-selected={tab === "audit"} className={tabClass(tab === "audit")} onClick={() => setTab("audit")}>
-          <ScrollText className="h-4 w-4" /> Audit log
-        </button>
+    <div className="space-y-6">
+      <div className={TAB_SCROLLER}>
+        <div className={TAB_LIST} role="tablist" aria-label="Super Admin sections">
+          <button type="button" role="tab" aria-selected={tab === "customers"} className={tabClass(tab === "customers")} onClick={() => setTab("customers")}>
+            <Building2 className="h-4 w-4" aria-hidden /> Customers
+          </button>
+          <button type="button" role="tab" aria-selected={tab === "audit"} className={tabClass(tab === "audit")} onClick={() => setTab("audit")}>
+            <ScrollText className="h-4 w-4" aria-hidden /> Audit log
+          </button>
+        </div>
       </div>
 
       {tab === "audit" ? (
@@ -114,7 +162,23 @@ export function PlatformConsole() {
         />
       ) : (
         <>
-          {error && <Alert>{error}</Alert>}
+          {error && (
+            <div className="space-y-3">
+              <Alert>{error}</Alert>
+              {!organizations && (
+                <button
+                  type="button"
+                  className="btn btn-outline"
+                  onClick={() => {
+                    setError(null);
+                    setReload((n) => n + 1);
+                  }}
+                >
+                  Try again
+                </button>
+              )}
+            </div>
+          )}
           {deletedName && (
             <Alert tone="green">
               <strong>{deletedName}</strong> was deleted, together with its data. The audit log keeps a record of it.{" "}
@@ -134,69 +198,84 @@ export function PlatformConsole() {
             </Alert>
           )}
 
-          <section className="card" aria-labelledby="customers-heading">
-            <div className="flex flex-wrap items-center gap-3 border-b border-slate-100 px-5 py-4">
-              <div className="min-w-0 flex-1">
-                <h2 id="customers-heading" className="text-lg font-semibold">Customer workspaces</h2>
-                <p className="text-sm text-slate-500">{organizations ? `${organizations.length} workspace${organizations.length === 1 ? "" : "s"}` : "Loading…"}</p>
-              </div>
+          {creating && (
+            <SectionCard
+              title="New customer"
+              description="Creates an isolated workspace and the Customer Admin's account with a random temporary password, which is shown once on the next screen."
+            >
+              <form onSubmit={(e) => void createCustomer(e)} className="space-y-4">
+                <div className="grid gap-4 md:grid-cols-3">
+                  <Field label="Company / workspace name">
+                    {(p) => <input className="input" required minLength={2} maxLength={100} value={name} onChange={(e) => setName(e.target.value)} {...p} />}
+                  </Field>
+                  <Field label="Customer Admin's email (their login ID)">
+                    {(p) => <input className="input" type="email" required placeholder="admin@customer.com" value={adminEmail} onChange={(e) => setAdminEmail(e.target.value)} {...p} />}
+                  </Field>
+                  <Field label="Customer reference ID (optional)" hint="For your own records. It is never used to sign in.">
+                    {(p) => <input className="input" maxLength={40} placeholder="e.g. CUST-0042" value={reference} onChange={(e) => setReference(e.target.value)} {...p} />}
+                  </Field>
+                </div>
+                <p className="text-xs text-slate-500">
+                  You send the login page, login ID and temporary password to the customer yourself; they must choose their own password at their first sign-in.
+                </p>
+                <div className="flex flex-wrap gap-2">
+                  <button type="submit" className="btn btn-dark" disabled={busy}>
+                    {busy ? <Spinner className="h-4 w-4" /> : <Plus className="h-4 w-4" />} Create customer
+                  </button>
+                  <button type="button" className="btn btn-ghost" disabled={busy} onClick={() => setCreating(false)}>
+                    Cancel
+                  </button>
+                </div>
+              </form>
+            </SectionCard>
+          )}
+
+          <SectionCard
+            title="Customer workspaces"
+            description={organizations ? `${organizations.length} workspace${organizations.length === 1 ? "" : "s"}` : "Loading…"}
+            actions={
               <button type="button" className="btn btn-dark" onClick={() => setCreating(!creating)} aria-expanded={creating}>
                 <Plus className="h-4 w-4" /> New customer
               </button>
-            </div>
-
-            {creating && (
-              <form onSubmit={(e) => void createCustomer(e)} className="flex flex-wrap items-end gap-3 border-b border-slate-100 bg-slate-50 px-5 py-4">
-                <label className="min-w-48 flex-1">
-                  <span className="label">Company / workspace name</span>
-                  <input className="input" required minLength={2} maxLength={100} value={name} onChange={(e) => setName(e.target.value)} />
-                </label>
-                <label className="min-w-56 flex-1">
-                  <span className="label">Customer Admin&apos;s email (their login ID)</span>
-                  <input className="input" type="email" required placeholder="admin@customer.com" value={adminEmail} onChange={(e) => setAdminEmail(e.target.value)} />
-                </label>
-                <label className="min-w-40 flex-1">
-                  <span className="label">Customer reference ID (optional)</span>
-                  <input className="input" maxLength={40} placeholder="e.g. CUST-0042" value={reference} onChange={(e) => setReference(e.target.value)} />
-                </label>
-                <button type="submit" className="btn btn-dark" disabled={busy}>
-                  {busy ? <Spinner className="h-4 w-4" /> : <Plus className="h-4 w-4" />} Create customer
-                </button>
-                <p className="w-full text-xs text-slate-500">
-                  Creates an isolated workspace and the Customer Admin&apos;s account with a random temporary password, which is shown once on the next screen. You send the login page, login ID and
-                  temporary password to the customer yourself; they must choose their own password at their first sign-in. The reference is for your own records and is never used to sign in.
-                </p>
-              </form>
-            )}
-
-            {!organizations && !error && (
-              <div className="flex justify-center py-12 text-slate-400">
-                <Spinner className="h-6 w-6" />
+            }
+            flush
+          >
+            {!organizations && !error && <RowsSkeleton rows={4} label="Loading the customers…" />}
+            {organizations && organizations.length === 0 && (
+              <div className="border-t border-slate-100">
+                <EmptyState icon={Building2} title="No customers yet">
+                  Use New customer to create the first workspace and its Customer Admin.
+                </EmptyState>
               </div>
             )}
-            {organizations && organizations.length === 0 && <EmptyState icon={Building2} title="No customers yet" />}
             {organizations && organizations.length > 0 && (
-              <ul className="divide-y divide-slate-100">
-                {organizations.map((o) => (
-                  <li key={o.id}>
-                    <button type="button" className="flex w-full flex-wrap items-center gap-3 px-5 py-3 text-left hover:bg-slate-50" onClick={() => setSelected(o.id)} aria-label={`Open ${o.name}`}>
-                      <div className="min-w-0 flex-1">
-                        <p className="truncate font-medium text-slate-800">
-                          {o.name} {o.reference && <span className="ml-1 text-xs font-normal text-slate-500">{o.reference}</span>}
-                        </p>
-                        <p className="truncate text-xs text-slate-500">
-                          {o.memberCount} {o.memberCount === 1 ? "person" : "people"} · created {formatDate(o.createdAt)} · {o.lastLoginAt ? `last sign-in ${formatDate(o.lastLoginAt)}` : "no sign-ins yet"}
-                          {o.activation.loginId ? ` · login ID ${o.activation.loginId}` : ""}
-                        </p>
-                      </div>
-                      {activationBadge(o)}
-                      <Badge tone={o.status === "suspended" ? "red" : "green"}>{o.status === "suspended" ? "Suspended" : "Active"}</Badge>
-                    </button>
-                  </li>
-                ))}
-              </ul>
+              <ResponsiveTable
+                label="Customer workspaces"
+                rows={organizations}
+                getKey={(o) => o.id}
+                columns={customerColumns}
+                onRowClick={(o) => setSelected(o.id)}
+                renderCard={(o) => (
+                  <button
+                    type="button"
+                    className="block w-full min-w-0 rounded text-left focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-500"
+                    aria-label={`Open ${o.name}`}
+                    onClick={() => setSelected(o.id)}
+                  >
+                    <span className="block truncate font-medium text-slate-900">{o.name}</span>
+                    {o.reference && <span className="block truncate text-xs text-slate-500">{o.reference}</span>}
+                    <span className="mt-2 block">
+                      <StatusBadges o={o} />
+                    </span>
+                    <span className="mt-2 block text-xs text-slate-500">
+                      {o.memberCount} {o.memberCount === 1 ? "person" : "people"} · created {formatDate(o.createdAt)} · {o.lastLoginAt ? `last sign-in ${formatDate(o.lastLoginAt)}` : "no sign-ins yet"}
+                      {o.activation.loginId ? ` · login ID ${o.activation.loginId}` : ""}
+                    </span>
+                  </button>
+                )}
+              />
             )}
-          </section>
+          </SectionCard>
         </>
       )}
     </div>

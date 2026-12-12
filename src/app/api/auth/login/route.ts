@@ -1,12 +1,13 @@
 // public-route: this is how people sign in, so it can't require a session.
 import { NextResponse } from "next/server";
 import { z } from "zod";
-import { PASSWORD_CHANGE_PATH, safeRedirect } from "@/lib/auth-routes";
-import { AuditLog, auditIp } from "@/server/audit/audit";
-import { getAuth, sessionCookie } from "@/server/auth/service";
+import { safeRedirect } from "@/lib/auth-routes";
+import { getMfaService } from "@/server/auth/mfa";
+import { passwordProblem } from "@/server/auth/password";
+import { getAuth } from "@/server/auth/service";
+import { completeSignIn } from "@/server/auth/sign-in";
 import { loginThrottle, throttleKeys } from "@/server/auth/throttle";
 import { getConfig } from "@/server/config";
-import { getDb } from "@/server/db/client";
 import { internalError, jsonError, rejectCrossSite } from "@/server/http";
 
 export const runtime = "nodejs";
@@ -57,21 +58,19 @@ export async function POST(request: Request) {
     // Only the account's counter is reset: signing in to your own account must not wipe the IP's failure count.
     loginThrottle.clear(keys.filter((k) => k.startsWith("acct:")));
 
-    // Sign-ins of platform administrators are sensitive access: recorded before the session exists (no record, no session).
-    if (user.is_platform_admin === 1) {
-      new AuditLog(getDb()).record({
-        actor: { userId: user.id, email: user.email, orgId: org.orgId },
-        action: "auth.platform_admin.login",
-        ip: auditIp(request, config.TRUSTED_PROXY_HOPS),
-      });
+    // The password was right, so this is the moment (the only one) the plain password is at hand to see whether it meets today's
+    // rule. Accounts from before the rule keep working; they are only reminded, inside the product, to choose a stronger one.
+    if (parsed.success) auth.identity.setPasswordPolicyOk(user.id, passwordProblem(parsed.data.password, user.email) === null);
+
+    const redirect = parsed.success ? parsed.data.redirect : undefined;
+    // Two-step verification is on for this account: no session yet. The browser gets a short-lived, single-use challenge and must
+    // come back with a code (POST /api/auth/mfa/verify). Whether it is on is decided by the database row alone.
+    const mfa = getMfaService();
+    if (mfa.isEnabled(user.id)) {
+      const { token, expiresAt } = mfa.createChallenge(user.id, org.orgId, safeRedirect(redirect));
+      return NextResponse.json({ mfaRequired: true, challenge: token, expiresAt: expiresAt.toISOString() }, { headers: { "Cache-Control": "no-store" } });
     }
-    auth.identity.touchLogin(user.id);
-    const { token, expiresAt } = auth.createSession(user.id, org.orgId);
-    // With a temporary password the only place to go is the page where a new one is chosen.
-    const mustChange = user.must_change_password === 1;
-    const res = NextResponse.json({ redirect: mustChange ? PASSWORD_CHANGE_PATH : safeRedirect(parsed.success ? parsed.data.redirect : undefined), passwordChangeRequired: mustChange });
-    res.cookies.set(sessionCookie(token, expiresAt));
-    return res;
+    return completeSignIn(request, user, org.orgId, redirect);
   } catch (err) {
     return internalError("POST /api/auth/login", err);
   }

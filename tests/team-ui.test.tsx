@@ -30,6 +30,7 @@ const PERMS: Record<OrgRole, string[]> = {
 const session = (role: OrgRole): SessionDTO => ({
   user: { id: "me", email: "me@acme.test", displayName: "Me", isPlatformAdmin: false },
   passwordChangeRequired: false,
+  passwordUpgradeRecommended: false,
   organization: { id: "o1", name: "Acme", slug: "acme", role },
   organizations: [{ id: "o1", name: "Acme", slug: "acme", role }],
   permissions: PERMS[role],
@@ -139,7 +140,7 @@ describe("Invitation page", () => {
     expect(screen.queryByRole("button", { name: /join/i })).toBeNull();
   });
 
-  it("asks a new person for a password (at least 4 characters) and creates their account", async () => {
+  it("asks a new person for a password (at least 12 characters) and creates their account", async () => {
     apiMock.peekInvitation.mockResolvedValue({ organization: "Acme", email: "new@acme.test", role: "member", hasAccount: false });
     apiMock.acceptInvitation.mockResolvedValue({ redirect: "/admin", organization: "Acme" });
     render(<AcceptInvite token="tok" />);
@@ -149,10 +150,10 @@ describe("Invitation page", () => {
     const submit = screen.getByRole("button", { name: /Create my account and join/ }) as HTMLButtonElement;
     expect(submit.disabled).toBe(true);
 
-    fireEvent.change(screen.getByLabelText("Choose a password"), { target: { value: "abc" } });
-    expect(submit.disabled).toBe(true);
-    fireEvent.change(screen.getByLabelText("Choose a password"), { target: { value: "abcd" } });
-    expect(submit.disabled).toBe(false); // four characters is enough
+    fireEvent.change(screen.getByLabelText("Choose a password"), { target: { value: "elevenchars" } });
+    expect(submit.disabled).toBe(true); // 11 characters
+    fireEvent.change(screen.getByLabelText("Choose a password"), { target: { value: "twelve chars" } });
+    expect(submit.disabled).toBe(false); // exactly the minimum
     fireEvent.change(screen.getByLabelText("Choose a password"), { target: { value: "a long enough password" } });
     fireEvent.change(screen.getByLabelText("Your name (optional)"), { target: { value: "Nia" } });
     expect(submit.disabled).toBe(false);

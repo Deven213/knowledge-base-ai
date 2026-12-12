@@ -40,7 +40,7 @@ function Evidence({ numbers, onOpen }: { numbers: number[]; onOpen: (n: number) 
   return (
     <span className="inline-flex flex-wrap gap-1" aria-label="From the transcript">
       {numbers.map((n) => (
-        <button key={n} type="button" onClick={() => onOpen(n)} className="rounded bg-slate-100 px-1.5 py-0.5 text-xs font-medium text-slate-600 tabular-nums hover:bg-slate-200" aria-label={`Show transcript line ${n}`}>
+        <button key={n} type="button" onClick={() => onOpen(n)} className="inline-flex min-h-9 min-w-9 items-center justify-center rounded bg-slate-100 px-2 text-xs font-medium text-slate-600 tabular-nums hover:bg-slate-200 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-500" aria-label={`Show transcript line ${n}`}>
           [{n}]
         </button>
       ))}
@@ -114,14 +114,14 @@ export function NoteEditor({
     <section aria-label="Clinical note" className="card flex min-h-0 flex-col lg:overflow-hidden">
       <div className="flex shrink-0 items-start justify-between gap-3 border-b border-slate-100 px-4 py-2.5">
         <div className="min-w-0 flex-1">
-          <h2 className="font-semibold text-slate-900">Clinical note</h2>
+          <h2 className="text-[15px] font-semibold text-slate-900">Clinical note</h2>
           <p className="text-xs text-slate-500">
             {approved ? `Version ${note.version}, approved ${formatDate(note.approvedAt!, true)}` : `Draft, version ${note.version}. The AI wrote it from the transcript. Check it before you approve.`}
           </p>
         </div>
         {approved ? (
           <Badge tone="green">
-            <Lock className="h-3 w-3" /> Approved
+            <Lock className="h-3 w-3" aria-hidden /> Approved
           </Badge>
         ) : (
           <Badge tone="amber">Not approved</Badge>
@@ -132,7 +132,7 @@ export function NoteEditor({
         {content.flags.length > 0 && (
           <div className="rounded-lg border border-amber-200 bg-amber-50" role="group" aria-label="Items to review">
             <button type="button" className="flex w-full items-center gap-2 px-3 py-2 text-left text-sm font-semibold text-amber-900" aria-expanded={flagsOpen} onClick={() => setFlagsOpen((o) => !o)}>
-              <AlertTriangle className="h-4 w-4 shrink-0" />
+              <AlertTriangle className="h-4 w-4 shrink-0" aria-hidden />
               <span className="flex-1">{unresolved.length === 0 ? "Everything flagged has been reviewed" : `${unresolved.length} ${unresolved.length === 1 ? "item needs" : "items need"} your review`}</span>
               <ChevronDown className={`h-4 w-4 shrink-0 transition-transform ${flagsOpen ? "rotate-180" : ""}`} aria-hidden />
             </button>
@@ -140,14 +140,17 @@ export function NoteEditor({
               <ul className="space-y-1.5 border-t border-amber-200 px-3 py-2">
                 {content.flags.map((f) => (
                   <li key={f.id} className="flex items-start gap-2 text-sm">
-                    <input
-                      type="checkbox"
-                      className="mt-1"
-                      checked={f.resolved}
-                      disabled={approved}
-                      aria-label={`Reviewed: ${f.text}`}
-                      onChange={(e) => setContent((c) => ({ ...c, flags: c.flags.map((x) => (x.id === f.id ? { ...x, resolved: e.target.checked } : x)) }))}
-                    />
+                    {/* The label only widens the target (it carries no text): the box is 20 px, the area that answers a tap is 36 px. */}
+                    <label className="-m-2 flex shrink-0 cursor-pointer p-2">
+                      <input
+                        type="checkbox"
+                        className="h-5 w-5 accent-brand-600"
+                        checked={f.resolved}
+                        disabled={approved}
+                        aria-label={`Reviewed: ${f.text}`}
+                        onChange={(e) => setContent((c) => ({ ...c, flags: c.flags.map((x) => (x.id === f.id ? { ...x, resolved: e.target.checked } : x)) }))}
+                      />
+                    </label>
                     <div className="min-w-0 flex-1">
                       <p className="text-slate-800">
                         <span className="mr-1.5 text-xs font-semibold tracking-wide text-amber-800 uppercase">{FLAG_KIND_LABEL[f.kind]}</span>
@@ -168,7 +171,7 @@ export function NoteEditor({
             return (
               <div key={group.key} className="py-3 first:pt-0" role="group" aria-label={group.title}>
                 <h3 className="mb-1.5 text-xs font-semibold tracking-wide text-slate-500 uppercase">{group.title}</h3>
-                {lines.length === 0 && <p className="mb-1.5 text-sm text-slate-400 italic">{NOT_DISCUSSED}</p>}
+                {lines.length === 0 && <p className="mb-1.5 text-sm text-slate-500 italic">{NOT_DISCUSSED}</p>}
                 <ul className="space-y-2.5">
                   {lines.map(({ item, key }) => (
                     <li key={item.id}>
@@ -190,7 +193,7 @@ export function NoteEditor({
                         {item.byDoctor && <span>· Edited by you</span>}
                         <Evidence numbers={item.evidence} onOpen={onEvidence} />
                         {!approved && (
-                          <button type="button" className="ml-auto rounded px-1 text-slate-500 underline-offset-2 hover:text-slate-800 hover:underline" aria-expanded={openLines.has(item.id)} onClick={() => toggleLine(item.id)}>
+                          <button type="button" className="-my-1 ml-auto inline-flex min-h-9 items-center rounded px-2 text-slate-600 underline-offset-2 hover:text-slate-900 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-500" aria-expanded={openLines.has(item.id)} onClick={() => toggleLine(item.id)}>
                             Details
                           </button>
                         )}
@@ -201,7 +204,7 @@ export function NoteEditor({
                             Who this came from
                             <select
                               aria-label="Who this came from"
-                              className="rounded-md border border-slate-200 bg-white px-2 py-0.5 text-xs font-medium text-slate-700"
+                              className="input w-auto py-1 text-xs font-medium"
                               value={item.origin}
                               onChange={(e) => setItems(key, (list) => list.map((i) => (i.id === item.id ? { ...i, origin: e.target.value as NoteOrigin } : i)))}
                             >
@@ -212,8 +215,8 @@ export function NoteEditor({
                               ))}
                             </select>
                           </label>
-                          <button type="button" className="btn btn-ghost ml-auto px-2 py-1 text-xs text-red-700" aria-label="Remove this line" onClick={() => setItems(key, (list) => list.filter((i) => i.id !== item.id))}>
-                            <Trash2 className="h-3.5 w-3.5" /> Remove
+                          <button type="button" className="btn btn-ghost ml-auto px-2.5 text-xs text-red-700" aria-label="Remove this line" onClick={() => setItems(key, (list) => list.filter((i) => i.id !== item.id))}>
+                            <Trash2 className="h-3.5 w-3.5" aria-hidden /> Remove
                           </button>
                         </div>
                       )}
@@ -223,10 +226,10 @@ export function NoteEditor({
                 {!approved && (
                   <button
                     type="button"
-                    className="btn btn-ghost mt-2 px-2 py-1 text-xs"
+                    className="btn btn-ghost mt-1 min-h-9 px-2.5 text-xs"
                     onClick={() => setItems(group.addTo, (list) => [...list, { id: newItemId(), text: "", origin: DEFAULT_ORIGIN[group.addTo], evidence: [], byDoctor: true }])}
                   >
-                    <Plus className="h-3.5 w-3.5" /> Add a line
+                    <Plus className="h-3.5 w-3.5" aria-hidden /> Add a line
                   </button>
                 )}
               </div>
@@ -266,7 +269,7 @@ export function NoteEditor({
                 {saving && <Spinner />} Save draft
               </button>
               <button type="button" className="btn btn-dark" disabled={!canApprove} onClick={() => setConfirming("approve")}>
-                <Check className="h-4 w-4" /> {dirty ? "Save and approve" : "Approve note"}
+                <Check className="h-4 w-4" aria-hidden /> {dirty ? "Save and approve" : "Approve note"}
               </button>
               <span className="min-w-0 flex-1 basis-40 text-xs text-amber-700">
                 {dirty && <span className="block">You have unsaved changes.</span>}

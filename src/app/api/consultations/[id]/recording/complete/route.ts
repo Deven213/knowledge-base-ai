@@ -33,4 +33,4 @@ export const POST = withTenant<Params>("consultations:use", async (request, tena
     if (!alreadyStored) audit("consultation.recording.store", id, { sizeBytes: recording.size_bytes, durationMs: recording.duration_ms });
     return NextResponse.json({ consultation: services.consultations.detail(id, gate) }, { headers: { "Cache-Control": "no-store" } });
   });
-});
+}, { rateLimit: "consultation" });

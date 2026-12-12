@@ -5,7 +5,8 @@ import { ArrowLeft, Ban, CheckCircle2, Trash2, UserPlus } from "lucide-react";
 import { api } from "@/lib/api";
 import type { IssuedCredentialsDTO, OrgRole, PlatformMemberDTO, PlatformOrganizationDetailDTO, SessionDTO } from "@/lib/types";
 import { ConfirmDialog } from "../ConfirmDialog";
-import { Alert, Badge, formatDate, Spinner } from "../ui";
+import { ResponsiveTable, RowsSkeleton, type TableColumn } from "../settings/ResponsiveTable";
+import { Alert, Badge, Field, formatDate, SectionCard, Spinner, StatTile } from "../ui";
 import { CredentialsCard } from "./CredentialsCard";
 
 const ROLE_LABEL: Record<OrgRole, string> = { owner: "Owner (Customer Admin)", admin: "Administrator", member: "Member", doctor: "Doctor", viewer: "Viewer" };
@@ -79,9 +80,9 @@ export function OrganizationPanel({
         </button>
       </div>
     ) : (
-      <div className="flex justify-center py-14 text-slate-400">
-        <Spinner className="h-6 w-6" />
-      </div>
+      <SectionCard title="Loading the workspace…" flush>
+        <RowsSkeleton label="Loading the workspace…" />
+      </SectionCard>
     );
   }
 
@@ -237,96 +238,151 @@ export function OrganizationPanel({
     }
   }
 
+
+  /** The buttons that change one person's access, or nothing for a Super Admin account and for the person signed in. */
+  function memberActions(m: PlatformMemberDTO) {
+    const protectedAccount = m.isPlatformAdmin || m.userId === session.user.id;
+    const hasTemporary = m.credential.status !== "set" && !m.isPlatformAdmin;
+    if (protectedAccount && !hasTemporary) return null;
+    return (
+      <div className="flex flex-wrap items-center gap-1.5 md:justify-end">
+        {hasTemporary && (
+          <button type="button" className="btn btn-outline btn-sm" disabled={busy !== null || suspended} aria-label={`Reissue temporary password for ${m.email}`} onClick={() => setPending({ kind: "reissue", member: m })}>
+            Reissue temporary password
+          </button>
+        )}
+        {hasTemporary && m.credential.status === "temporary" && (
+          <button type="button" className="btn btn-outline btn-sm" disabled={busy !== null} aria-label={`Revoke temporary password for ${m.email}`} onClick={() => setPending({ kind: "revoke", member: m })}>
+            Revoke
+          </button>
+        )}
+        {!protectedAccount && (
+          <button
+            type="button"
+            className="btn btn-outline btn-sm"
+            disabled={busy !== null}
+            aria-label={`${m.userStatus === "disabled" ? "Enable" : "Disable"} ${m.email}`}
+            onClick={() => (m.userStatus === "disabled" ? void run(`user-${m.userId}`, async () => void (await api.platformSetUserStatus(m.userId, "active"))) : setPending({ kind: "disable", member: m }))}
+          >
+            {m.userStatus === "disabled" ? "Enable" : "Disable"}
+          </button>
+        )}
+      </div>
+    );
+  }
+
+  const roleAndStatus = (m: PlatformMemberDTO) => (
+    <div className="flex flex-wrap items-center gap-1.5">
+      <Badge tone={m.role === "owner" ? "blue" : "slate"}>{ROLE_LABEL[m.role]}</Badge>
+      {m.isPlatformAdmin && <Badge tone="amber">Super Admin</Badge>}
+      {m.userStatus === "disabled" && <Badge tone="red">Disabled</Badge>}
+      {credentialBadge(m)}
+    </div>
+  );
+  const person = (m: PlatformMemberDTO) => (
+    <div className="min-w-0">
+      <p className="truncate text-sm font-medium text-slate-900" title={m.displayName || m.email}>
+        {m.displayName || m.email}
+      </p>
+      {m.displayName && (
+        <p className="truncate text-xs text-slate-500" title={m.email}>
+          {m.email}
+        </p>
+      )}
+    </div>
+  );
+  const lastSignIn = (m: PlatformMemberDTO) => (m.lastLoginAt ? `last sign-in ${formatDate(m.lastLoginAt)}` : "never signed in");
+
+  const memberColumns: TableColumn<PlatformMemberDTO>[] = [
+    { id: "person", header: "Person", className: "max-w-0 w-1/4", cell: person },
+    { id: "role", header: "Role and status", cell: roleAndStatus },
+    {
+      id: "activity",
+      header: "Activity",
+      className: "whitespace-nowrap text-xs text-slate-500",
+      cell: (m) => (
+        <>
+          <p>Joined {formatDate(m.joinedAt)}</p>
+          <p>{lastSignIn(m)}</p>
+        </>
+      ),
+    },
+    { id: "actions", header: <span className="sr-only">Actions</span>, className: "text-right", cell: memberActions },
+  ];
+
   return (
-    <div className="space-y-5">
-      <div className="flex flex-wrap items-center gap-3">
-        <button type="button" className="btn btn-ghost -ml-2" onClick={onBack}>
+    <div className="space-y-6">
+      <div>
+        <button type="button" className="btn btn-ghost -ml-3 mb-2" onClick={onBack}>
           <ArrowLeft className="h-4 w-4" /> All customers
         </button>
-        <h2 className="min-w-0 flex-1 truncate text-xl font-semibold">{org.name}</h2>
-        <Badge tone={suspended ? "red" : "green"}>{suspended ? "Suspended" : "Active"}</Badge>
-        <button
-          type="button"
-          className="btn btn-outline"
-          disabled={busy !== null || (isCurrent && !suspended)}
-          title={isCurrent && !suspended ? "You are signed in to this workspace. Switch to another workspace first." : undefined}
-          onClick={() => setPending({ kind: suspended ? "reactivate" : "suspend" })}
-        >
-          {suspended ? <CheckCircle2 className="h-4 w-4" /> : <Ban className="h-4 w-4" />} {suspended ? "Reactivate" : "Suspend"}
-        </button>
+        <div className="flex flex-wrap items-center gap-3">
+          <h2 className="min-w-0 flex-1 truncate text-xl font-semibold tracking-tight text-slate-900" title={org.name}>
+            {org.name}
+          </h2>
+          <Badge tone={suspended ? "red" : "green"}>{suspended ? "Suspended" : "Active"}</Badge>
+          <button
+            type="button"
+            className="btn btn-outline"
+            disabled={busy !== null || (isCurrent && !suspended)}
+            title={isCurrent && !suspended ? "You are signed in to this workspace. Switch to another workspace first." : undefined}
+            onClick={() => setPending({ kind: suspended ? "reactivate" : "suspend" })}
+          >
+            {suspended ? <CheckCircle2 className="h-4 w-4" /> : <Ban className="h-4 w-4" />} {suspended ? "Reactivate" : "Suspend"}
+          </button>
+        </div>
       </div>
 
       {error && <Alert>{error}</Alert>}
       {isCurrent && !suspended && <Alert tone="amber">{protectedReason}</Alert>}
       {issued && <CredentialsCard title={issued.title} credentials={issued.credentials} onDismiss={() => setIssued(null)} />}
-      <p className="text-sm text-slate-500">
-        Created {formatDate(org.createdAt)}
-        {org.reference ? " · reference " + org.reference : ""}. Customer documents, chats and integrations are never shown here: this screen only manages the workspace and its people.
-      </p>
 
-      <section className="card" aria-labelledby="people-heading">
-        <div className="border-b border-slate-100 px-5 py-4">
-          <h3 id="people-heading" className="text-lg font-semibold">People ({members.length})</h3>
+      <div className="space-y-3">
+        <div className="grid gap-4 sm:grid-cols-3">
+          <StatTile label="Documents" value={data.documents} />
+          <StatTile label="Chats" value={data.conversations} />
+          <StatTile label="Integrations" value={data.integrations} />
         </div>
+        <p className="text-sm text-slate-500">
+          Created {formatDate(org.createdAt)}
+          {org.reference ? " · reference " + org.reference : ""}. Customer documents, chats and integrations are never shown here: this screen only manages the workspace and its people.
+        </p>
+      </div>
+
+      <SectionCard title={`People (${members.length})`} flush>
         {members.length === 0 ? (
-          <p className="px-5 py-4 text-sm text-slate-500">Nobody has an account in this workspace yet. Add a Customer Admin below.</p>
+          <p className="border-t border-slate-100 px-5 py-4 text-sm text-slate-500">Nobody has an account in this workspace yet. Add a Customer Admin below.</p>
         ) : (
-          <ul className="divide-y divide-slate-100">
-            {members.map((m) => {
-              const protectedAccount = m.isPlatformAdmin || m.userId === session.user.id;
-              const hasTemporary = m.credential.status !== "set" && !m.isPlatformAdmin;
-              return (
-                <li key={m.userId} className="flex flex-wrap items-center gap-3 px-5 py-3">
-                  <div className="min-w-0 flex-1">
-                    <p className="truncate font-medium text-slate-800">{m.displayName || m.email}</p>
-                    <p className="truncate text-xs text-slate-500">
-                      {m.email} · joined {formatDate(m.joinedAt)} · {m.lastLoginAt ? `last sign-in ${formatDate(m.lastLoginAt)}` : "never signed in"}
-                    </p>
-                  </div>
-                  <Badge tone={m.role === "owner" ? "blue" : "slate"}>{ROLE_LABEL[m.role]}</Badge>
-                  {m.isPlatformAdmin && <Badge tone="amber">Super Admin</Badge>}
-                  {m.userStatus === "disabled" && <Badge tone="red">Disabled</Badge>}
-                  {credentialBadge(m)}
-                  {hasTemporary && (
-                    <button type="button" className="btn btn-ghost px-2 py-1 text-xs" disabled={busy !== null || suspended} aria-label={`Reissue temporary password for ${m.email}`} onClick={() => setPending({ kind: "reissue", member: m })}>
-                      Reissue temporary password
-                    </button>
-                  )}
-                  {hasTemporary && m.credential.status === "temporary" && (
-                    <button type="button" className="btn btn-ghost px-2 py-1 text-xs" disabled={busy !== null} aria-label={`Revoke temporary password for ${m.email}`} onClick={() => setPending({ kind: "revoke", member: m })}>
-                      Revoke
-                    </button>
-                  )}
-                  {!protectedAccount && (
-                    <button
-                      type="button"
-                      className="btn btn-ghost px-2 py-1 text-xs"
-                      disabled={busy !== null}
-                      aria-label={`${m.userStatus === "disabled" ? "Enable" : "Disable"} ${m.email}`}
-                      onClick={() => (m.userStatus === "disabled" ? void run(`user-${m.userId}`, async () => void (await api.platformSetUserStatus(m.userId, "active"))) : setPending({ kind: "disable", member: m }))}
-                    >
-                      {m.userStatus === "disabled" ? "Enable" : "Disable"}
-                    </button>
-                  )}
-                </li>
-              );
-            })}
-          </ul>
+          <ResponsiveTable
+            label={`People in ${org.name}`}
+            rows={members}
+            getKey={(m) => m.userId}
+            columns={memberColumns}
+            renderCard={(m) => (
+              <div className="space-y-2.5">
+                {person(m)}
+                {roleAndStatus(m)}
+                <p className="text-xs text-slate-500">
+                  Joined {formatDate(m.joinedAt)} · {lastSignIn(m)}
+                </p>
+                {memberActions(m)}
+              </div>
+            )}
+          />
         )}
-      </section>
+      </SectionCard>
 
-      <section className="card" aria-labelledby="links-heading">
-        <div className="border-b border-slate-100 px-5 py-4">
-          <h3 id="links-heading" className="text-lg font-semibold">Add a Customer Admin</h3>
-          <p className="text-sm text-slate-500">
-            Creates another administrator account with a random temporary password, shown once. The address must not already have an account. They must choose their own password at their first sign-in.
-          </p>
-        </div>
-        <form onSubmit={addAdmin} className="flex flex-wrap items-end gap-3 px-5 py-4">
-          <label className="min-w-56 flex-1">
-            <span className="label">Customer Admin&apos;s email</span>
-            <input className="input" type="email" required placeholder="admin@customer.com" value={email} onChange={(e) => setEmail(e.target.value)} disabled={suspended} />
-          </label>
+      <SectionCard
+        title="Add a Customer Admin"
+        description="Creates another administrator account with a random temporary password, shown once. The address must not already have an account. They must choose their own password at their first sign-in."
+        flush
+      >
+        <form onSubmit={addAdmin} className="flex flex-col gap-3 px-5 pb-5 sm:flex-row sm:items-end">
+          <div className="min-w-0 flex-1">
+            <Field label="Customer Admin's email">
+              {(p) => <input className="input" type="email" required placeholder="admin@customer.com" value={email} onChange={(e) => setEmail(e.target.value)} disabled={suspended} {...p} />}
+            </Field>
+          </div>
           <button type="submit" className="btn btn-dark" disabled={busy !== null || suspended}>
             {busy === "admin" ? <Spinner className="h-4 w-4" /> : <UserPlus className="h-4 w-4" />} Add Customer Admin
           </button>
@@ -337,11 +393,13 @@ export function OrganizationPanel({
             <p className="px-5 pt-3 text-xs text-slate-500">Invitation links issued earlier that haven&apos;t been used yet (they still work until used, withdrawn or expired):</p>
             <ul className="divide-y divide-slate-100">
               {pendingLinks.map((i) => (
-                <li key={i.id} className="flex flex-wrap items-center gap-3 px-5 py-2.5 text-sm">
-                  <span className="min-w-0 flex-1 truncate">{i.email}</span>
+                <li key={i.id} className="flex flex-wrap items-center gap-x-3 gap-y-2 px-5 py-3 text-sm">
+                  <span className="min-w-0 flex-1 truncate" title={i.email}>
+                    {i.email}
+                  </span>
                   <span className="text-xs text-slate-500">valid until {formatDate(i.expiresAt)}</span>
                   <Badge tone="amber">invitation link</Badge>
-                  <button type="button" className="btn btn-ghost px-2 py-1 text-xs" disabled={busy !== null} aria-label={`Withdraw invitation link for ${i.email}`} onClick={() => void run(`revoke-${i.id}`, () => api.platformRevokeInvitation(org.id, i.id))}>
+                  <button type="button" className="btn btn-outline btn-sm" disabled={busy !== null} aria-label={`Withdraw invitation link for ${i.email}`} onClick={() => void run(`revoke-${i.id}`, () => api.platformRevokeInvitation(org.id, i.id))}>
                     Withdraw
                   </button>
                 </li>
@@ -349,24 +407,26 @@ export function OrganizationPanel({
             </ul>
           </div>
         )}
-      </section>
+      </SectionCard>
 
-      <section className="card border-red-200" aria-labelledby="danger-heading">
-        <div className="border-b border-red-100 px-5 py-4">
-          <h3 id="danger-heading" className="text-lg font-semibold text-red-700">Delete this customer</h3>
-          <p className="text-sm text-slate-500">
+      <SectionCard
+        className="border-red-200"
+        title={<span className="text-red-700">Delete this customer</span>}
+        description={
+          <>
             Permanently removes the workspace and everything in it: {data.documents} {data.documents === 1 ? "document" : "documents"}, {data.conversations} {data.conversations === 1 ? "chat" : "chats"},{" "}
             {data.integrations} connected {data.integrations === 1 ? "integration" : "integrations"}, and the {members.length} {members.length === 1 ? "person" : "people"} listed above. This cannot be undone. To keep the data, suspend the workspace instead.
             {data.consultations > 0 && ` It includes ${data.consultations} doctor ${data.consultations === 1 ? "consultation" : "consultations"} (recordings, transcripts and notes).`}
-          </p>
-        </div>
-        <div className="flex flex-wrap items-center gap-3 px-5 py-4">
+          </>
+        }
+      >
+        <div className="flex flex-wrap items-center gap-3">
           <button type="button" className="btn border border-red-300 text-red-700 hover:bg-red-50 disabled:opacity-50" disabled={busy !== null || protectedReason !== null} onClick={() => setPending({ kind: "delete" })}>
             <Trash2 className="h-4 w-4" /> Delete customer…
           </button>
           {protectedReason && <p className="min-w-0 flex-1 text-xs text-slate-500">{protectedReason}</p>}
         </div>
-      </section>
+      </SectionCard>
 
       {pending && dialog(pending)}
     </div>

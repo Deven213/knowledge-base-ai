@@ -1,11 +1,13 @@
 import type { AIResponse } from "./ai-response";
+import { withoutCodeFences } from "./code-fences";
 
 // What "Listen" reads aloud: the answer itself (title, summary, sections, callouts) in the
 // response's current language — never the user's question, source numbers or markup.
 
 /** Removes [n] source markers, **emphasis**, `code` ticks and leftover markdown symbols. */
 export function cleanForSpeech(text: string): string {
-  return text
+  // A block of code is for the eyes: it is left out of what is read aloud.
+  return withoutCodeFences(text)
     .replace(/\s*\[\d+(?:\s*[,–-]\s*\d+)*\]/g, "")
     .replace(/\*\*([^*]+)\*\*/g, "$1")
     .replace(/`([^`]+)`/g, "$1")
@@ -34,6 +36,10 @@ export function speechTextForAnswer(structured: AIResponse | null, plainText: st
     parts.push(sentence(s.title));
     if (s.content) parts.push(sentence(s.content));
     for (const b of s.bullets ?? []) parts.push(sentence(b));
+    for (const g of s.groups ?? []) {
+      parts.push(sentence(g.label));
+      for (const b of g.bullets) parts.push(sentence(b));
+    }
     if (s.table) {
       for (const row of s.table.rows) parts.push(sentence(row.map((cell, i) => `${s.table!.headers[i] ?? ""} ${cell}`.trim()).join(", ")));
     }

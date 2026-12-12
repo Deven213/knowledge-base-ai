@@ -2,10 +2,10 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { FlaskConical, RotateCcw, ShieldCheck, Stethoscope, Trash2 } from "lucide-react";
+import { FlaskConical, RotateCcw, ShieldCheck, Trash2 } from "lucide-react";
 import { BackButton } from "@/components/BackButton";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
-import { Alert, Badge, formatDate, PageHeader, Spinner } from "@/components/ui";
+import { Alert, Badge, formatDate, PageHeader, SectionCard, Skeleton, Spinner } from "@/components/ui";
 import { api } from "@/lib/api";
 import type { ConsultationDetailDTO, ConsultationLimitsDTO, NoteDTO, TranscriptDTO } from "@/lib/consultations";
 import { NoteEditor } from "./NoteEditor";
@@ -95,11 +95,22 @@ export function ConsultationDetail({ id }: { id: string }) {
 
   if (!c) {
     return error ? (
-      <Alert>{error}</Alert>
+      // It could not be opened (someone else's, gone, or the connection): say why, and leave a way back and a way to try again.
+      <div className="space-y-4">
+        <BackButton href="/admin/consultations" label="Back to consultations" className="-ml-2" />
+        <Alert>{error}</Alert>
+        <button type="button" className="btn btn-outline" onClick={() => void reload()}>
+          <RotateCcw className="h-4 w-4" aria-hidden /> Try again
+        </button>
+      </div>
     ) : (
-      <p className="flex items-center gap-2 py-10 text-sm text-slate-500">
-        <Spinner /> Loading…
-      </p>
+      // The shape of the page that is coming (a title, a line under it, a panel), so nothing jumps when it arrives.
+      <div role="status" aria-busy="true">
+        <span className="sr-only">Loading the consultation…</span>
+        <Skeleton className="h-7 w-64 max-w-full" />
+        <Skeleton className="mt-2 h-4 w-96 max-w-full" />
+        <Skeleton className="mt-6 h-44 w-full rounded-xl" />
+      </div>
     );
   }
 
@@ -115,8 +126,8 @@ export function ConsultationDetail({ id }: { id: string }) {
         {review ? (
           // One row while a note is being reviewed, to leave the room to the note: back, the patient, where it stands, and the consent.
           <div className="mb-3 flex flex-wrap items-center gap-x-3 gap-y-1">
-            <BackButton href="/admin/consultations" compact className="-ml-2 shrink-0" />
-            <h1 className="min-w-0 truncate text-xl font-bold tracking-tight text-slate-900" title={c.patientLabel}>
+            <BackButton href="/admin/consultations" compact className="-ml-2 min-h-9 min-w-9 shrink-0" />
+            <h1 className="min-w-0 truncate text-xl font-semibold tracking-tight text-slate-900" title={c.patientLabel}>
               {c.patientLabel}
             </h1>
             <Badge tone={STATUS_TONE[c.status]}>{STATUS_LABEL[c.status]}</Badge>
@@ -126,7 +137,6 @@ export function ConsultationDetail({ id }: { id: string }) {
           </div>
         ) : (
           <PageHeader
-            icon={Stethoscope}
             title={c.patientLabel}
             subtitle={`Started ${formatDate(c.createdAt, true)}. Consent given by ${who}, ${c.consent.method === "verbal" ? "verbally" : "in writing"}.`}
             back="/admin/consultations"
@@ -139,7 +149,7 @@ export function ConsultationDetail({ id }: { id: string }) {
           </div>
         )}
         {review && transcript && isMockTranscript(transcript) && (
-          <div role="note" className="mb-3 flex items-start gap-2 rounded-lg border border-amber-300 bg-amber-100 px-3 py-1.5 text-sm text-amber-900">
+          <div role="note" className="mb-3 flex items-start gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3.5 py-2 text-sm text-amber-800">
             <FlaskConical className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
             <p>
               <strong>Test data.</strong> The transcript and the note come from a mock AI in the test environment ({transcript.model}). They are a fixed example with nothing to do with what was recorded.
@@ -150,54 +160,67 @@ export function ConsultationDetail({ id }: { id: string }) {
 
       {c.status === "ready" && limits && <RecorderPanel consultationId={id} maxMinutes={limits.maxMinutes} bitsPerSecond={limits.bitsPerSecond} onUploaded={() => void reload()} />}
       {c.status === "ready" && !limits && (
-        <p className="flex items-center gap-2 py-6 text-sm text-slate-500">
-          <Spinner /> Getting ready…
-        </p>
+        <SectionCard>
+          <div role="status" aria-busy="true" className="flex flex-col items-center gap-3 py-6">
+            <span className="sr-only">Getting ready…</span>
+            <Skeleton className="h-14 w-14 rounded-full" />
+            <Skeleton className="h-4 w-40" />
+            <Skeleton className="h-9 w-40" />
+          </div>
+        </SectionCard>
       )}
 
       {c.status === "uploading" && (
-        <div className="card space-y-3 p-5">
-          <Alert tone="amber">An upload of this recording was interrupted, and the recording itself is not on this page any more, so it can&apos;t be finished.</Alert>
-          <p className="text-sm text-slate-600">Discard the unfinished upload and record again. Whatever part had reached the server is deleted.</p>
-          <button type="button" className="btn btn-dark" disabled={busy} onClick={() => setConfirm("upload")}>
-            <RotateCcw className="h-4 w-4" /> Discard and record again
-          </button>
-        </div>
+        <SectionCard>
+          <div className="space-y-3">
+            <Alert tone="amber">An upload of this recording was interrupted, and the recording itself is not on this page any more, so it can&apos;t be finished.</Alert>
+            <p className="text-sm text-slate-600">Discard the unfinished upload and record again. Whatever part had reached the server is deleted.</p>
+            <button type="button" className="btn btn-dark" disabled={busy} onClick={() => setConfirm("upload")}>
+              <RotateCcw className="h-4 w-4" aria-hidden /> Discard and record again
+            </button>
+          </div>
+        </SectionCard>
       )}
 
       {c.status === "processing" && (
-        <div className="card space-y-3 p-5" role="status" aria-live="polite">
-          {c.stage === "waiting" ? (
-            <>
-              <p className="flex items-center gap-2 font-semibold text-slate-900">
-                <ShieldCheck className="h-5 w-5 text-emerald-600" /> Your recording is saved
-              </p>
-              <Alert tone="amber">{c.waitingReason}</Alert>
-            </>
-          ) : (
-            <>
-              <p className="flex items-center gap-2 font-semibold text-slate-900">
-                <Spinner /> {STAGE_TEXT[c.stage]}…
-              </p>
-              <p className="text-sm text-slate-600">This usually takes a few minutes. You can leave this page: the note will be waiting for you in your list.</p>
-            </>
-          )}
-          {c.recording?.durationMs ? <p className="text-xs text-slate-500">Recording length {mmss(c.recording.durationMs)}.</p> : null}
+        <div role="status" aria-live="polite">
+          <SectionCard>
+            <div className="space-y-3">
+              {c.stage === "waiting" ? (
+                <>
+                  <p className="flex items-center gap-2 font-semibold text-slate-900">
+                    <ShieldCheck className="h-5 w-5 text-emerald-600" aria-hidden /> Your recording is saved
+                  </p>
+                  <Alert tone="amber">{c.waitingReason}</Alert>
+                </>
+              ) : (
+                <>
+                  <p className="flex items-center gap-2 font-semibold text-slate-900">
+                    <Spinner /> {STAGE_TEXT[c.stage]}…
+                  </p>
+                  <p className="text-sm text-slate-600">This usually takes a few minutes. You can leave this page: the note will be waiting for you in your list.</p>
+                </>
+              )}
+              {c.recording?.durationMs ? <p className="text-xs text-slate-500">Recording length {mmss(c.recording.durationMs)}.</p> : null}
+            </div>
+          </SectionCard>
         </div>
       )}
 
       {c.status === "failed" && (
-        <div className="card space-y-3 p-5">
-          <Alert>{c.failureMessage ?? "Something went wrong while processing this consultation."}</Alert>
-          <div className="flex flex-wrap gap-2">
-            {stored && (
-              <button type="button" className="btn btn-dark" disabled={busy} onClick={() => void run(() => api.retryConsultation(id))}>
-                {busy ? <Spinner /> : <RotateCcw className="h-4 w-4" />} Try again
-              </button>
-            )}
-            {!stored && <p className="text-sm text-slate-600">The recording is no longer stored, so it can&apos;t be processed again. Start a new consultation to record again.</p>}
+        <SectionCard>
+          <div className="space-y-3">
+            <Alert>{c.failureMessage ?? "Something went wrong while processing this consultation."}</Alert>
+            <div className="flex flex-wrap gap-2">
+              {stored && (
+                <button type="button" className="btn btn-dark" disabled={busy} onClick={() => void run(() => api.retryConsultation(id))}>
+                  {busy ? <Spinner /> : <RotateCcw className="h-4 w-4" aria-hidden />} Try again
+                </button>
+              )}
+              {!stored && <p className="text-sm text-slate-600">The recording is no longer stored, so it can&apos;t be processed again. Start a new consultation to record again.</p>}
+            </div>
           </div>
-        </div>
+        </SectionCard>
       )}
 
       {review && (
@@ -214,16 +237,16 @@ export function ConsultationDetail({ id }: { id: string }) {
         </div>
       )}
 
-      <section className="mt-3 shrink-0 border-t border-slate-200 pt-2" aria-label="Delete">
+      <section className="mt-4 shrink-0 border-t border-slate-200 pt-3" aria-label="Delete">
         <div className="flex flex-wrap items-center gap-2">
-          <h2 className="text-sm font-semibold text-slate-700">Delete</h2>
+          <h2 className="mr-1 text-sm font-semibold text-slate-700">Delete</h2>
           {stored && (
-            <button type="button" className="btn btn-outline px-2.5 py-1 text-xs text-red-700" onClick={() => setConfirm("audio")}>
-              <Trash2 className="h-3.5 w-3.5" /> Delete the recording
+            <button type="button" className="btn btn-outline text-red-700" onClick={() => setConfirm("audio")}>
+              <Trash2 className="h-4 w-4" aria-hidden /> Delete the recording
             </button>
           )}
-          <button type="button" className="btn btn-outline px-2.5 py-1 text-xs text-red-700" onClick={() => setConfirm("consultation")}>
-            <Trash2 className="h-3.5 w-3.5" /> Delete this consultation
+          <button type="button" className="btn btn-outline text-red-700" onClick={() => setConfirm("consultation")}>
+            <Trash2 className="h-4 w-4" aria-hidden /> Delete this consultation
           </button>
           <p className="basis-full text-xs text-slate-500 sm:basis-auto">Permanent. Each deletion is recorded in the audit log, never its contents.</p>
         </div>

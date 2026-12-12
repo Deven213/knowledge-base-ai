@@ -16,4 +16,4 @@ export const POST = withTenant<{ id: string }>("integrations:manage", async (_re
   } catch (err) {
     return integrationErrorResponse("POST /api/integrations/[id]/sync", err);
   }
-});
+}, { rateLimit: "sync" });

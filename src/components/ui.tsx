@@ -1,60 +1,39 @@
 "use client";
 
+import Link from "next/link";
 import { useEffect, useId, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from "react";
 import { MoreVertical, X, type LucideIcon } from "lucide-react";
 import { BackButton } from "./BackButton";
 
+/**
+ * The title of a page: the title, one line saying what it is for, and the page's main action. No icon tile (the sidebar already shows
+ * where you are). `icon` and `iconClassName` are still accepted so existing pages keep compiling, but nothing is drawn for them.
+ */
 export function PageHeader({
-  icon: Icon,
   title,
   subtitle,
   actions,
   back = false,
-  iconClassName,
 }: {
-  icon: LucideIcon;
+  icon?: LucideIcon;
   title: string;
   subtitle: string;
   actions?: ReactNode;
-  /** Shows a Back button above the title; a string makes Back always go to that page. */
+  /** Shows a Back button above the title; a string makes Back always go to that page. Only for a page that has a real parent. */
   back?: boolean | string;
-  /** Replaces the default brand gradient behind the icon (e.g. a product's colours). */
   iconClassName?: string;
 }) {
   return (
     <>
       {back && <BackButton href={typeof back === "string" ? back : undefined} className="-mt-2 mb-2 -ml-2" />}
-      <PageHeaderRow icon={Icon} title={title} subtitle={subtitle} actions={actions} iconClassName={iconClassName} />
-    </>
-  );
-}
-
-function PageHeaderRow({
-  icon: Icon,
-  title,
-  subtitle,
-  actions,
-  iconClassName = "brand-gradient",
-}: {
-  icon: LucideIcon;
-  title: string;
-  subtitle: string;
-  actions?: ReactNode;
-  iconClassName?: string;
-}) {
-  return (
-    <div className="mb-6 flex flex-wrap items-center justify-between gap-4">
-      <div className="flex items-center gap-3">
-        <div className={`${iconClassName} flex h-11 w-11 shrink-0 items-center justify-center rounded-xl text-white shadow-sm`}>
-          <Icon className="h-5 w-5" />
+      <div className="mb-6 flex flex-wrap items-end justify-between gap-4">
+        <div className="min-w-0">
+          <h1 className="text-2xl font-semibold tracking-tight text-slate-900">{title}</h1>
+          <p className="mt-0.5 text-sm text-slate-500">{subtitle}</p>
         </div>
-        <div>
-          <h1 className="text-2xl font-bold tracking-tight text-slate-900">{title}</h1>
-          <p className="text-sm text-slate-500">{subtitle}</p>
-        </div>
+        {actions && <div className="flex items-center gap-2">{actions}</div>}
       </div>
-      {actions && <div className="flex items-center gap-2">{actions}</div>}
-    </div>
+    </>
   );
 }
 
@@ -101,6 +80,165 @@ export function EmptyState({ icon: Icon, title, children }: { icon: LucideIcon; 
       {children && <div className="mt-1 max-w-sm text-sm text-slate-500">{children}</div>}
     </div>
   );
+}
+
+/**
+ * A grouped block of a page: a title, an optional line saying what it is, optional actions on the right, then the content.
+ * Use it instead of a hand-made `card` with its own heading, so every page's sections look and space the same.
+ * `flush` removes the padding around the content (for a table or a list that runs edge to edge).
+ */
+export function SectionCard({
+  title,
+  description,
+  actions,
+  flush = false,
+  className = "",
+  children,
+}: {
+  title?: ReactNode;
+  description?: ReactNode;
+  actions?: ReactNode;
+  flush?: boolean;
+  className?: string;
+  children: ReactNode;
+}) {
+  return (
+    <section className={`card ${className}`}>
+      {(title || actions) && (
+        <header className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2 px-5 pt-4 pb-3">
+          <div className="min-w-0">
+            {title && <h2 className="text-[15px] font-semibold text-slate-900">{title}</h2>}
+            {description && <p className="mt-0.5 text-sm text-slate-500">{description}</p>}
+          </div>
+          {actions && <div className="flex shrink-0 flex-wrap items-center gap-2">{actions}</div>}
+        </header>
+      )}
+      <div className={flush ? "" : `px-5 pb-5 ${title || actions ? "" : "pt-5"}`}>{children}</div>
+    </section>
+  );
+}
+
+const STAT_TONES = {
+  default: "text-slate-900",
+  good: "text-emerald-700",
+  warn: "text-amber-700",
+  bad: "text-red-700",
+} as const;
+
+/**
+ * One number and what it counts. The number is large; the label above it is quiet; a hint below says what it means.
+ * With `href` the whole tile is a link (for a number that is a doorway: "3 failed" opens the failed documents).
+ * The tone colours the number only when it needs attention (warn, bad) or is good news; a plain count stays neutral.
+ */
+export function StatTile({
+  label,
+  value,
+  hint,
+  tone = "default",
+  icon: Icon,
+  href,
+}: {
+  label: string;
+  value: ReactNode;
+  hint?: ReactNode;
+  tone?: keyof typeof STAT_TONES;
+  icon?: LucideIcon;
+  href?: string;
+}) {
+  const body = (
+    <>
+      <div className="flex items-center justify-between gap-2">
+        <p className="text-[13px] font-medium text-slate-500">{label}</p>
+        {Icon && <Icon className="h-4 w-4 shrink-0 text-slate-400" aria-hidden />}
+      </div>
+      <p className={`mt-1.5 text-2xl leading-none font-semibold tracking-tight tabular-nums ${STAT_TONES[tone]}`}>{value}</p>
+      {hint && <p className="mt-2 text-xs text-slate-500">{hint}</p>}
+    </>
+  );
+  const base = "card block p-4";
+  return href ? (
+    <Link href={href} className={`${base} transition-colors hover:border-slate-300 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-500`}>
+      {body}
+    </Link>
+  ) : (
+    <div className={base}>{body}</div>
+  );
+}
+
+/** A thin bar showing how far along something is (0–100). Announced to screen readers as a progress bar with the given label. */
+export function ProgressBar({ value, label, tone = "brand", className = "" }: { value: number; label: string; tone?: "brand" | "good" | "bad"; className?: string }) {
+  const pct = Math.max(0, Math.min(100, Number.isFinite(value) ? value : 0));
+  const fill = { brand: "bg-brand-600", good: "bg-emerald-600", bad: "bg-red-600" }[tone];
+  return (
+    <div role="progressbar" aria-label={label} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(pct)} className={`h-1.5 w-full overflow-hidden rounded-full bg-slate-200 ${className}`}>
+      <div className={`h-full rounded-full transition-[width] duration-300 ${fill}`} style={{ width: `${pct}%` }} />
+    </div>
+  );
+}
+
+/** A grey bar the shape of what is loading (see .skeleton). Decorative: screen readers skip it, so the page names what it is waiting for. */
+export function Skeleton({ className = "" }: { className?: string }) {
+  return <div aria-hidden className={`skeleton ${className}`} />;
+}
+
+/** A short message that appears at the bottom of the screen after an action (saved, removed, failed) and is read out by assistive technology. */
+export function Toast({ tone = "ok", children }: { tone?: "ok" | "error"; children: ReactNode }) {
+  return (
+    <div
+      role={tone === "error" ? "alert" : "status"}
+      className={`fixed right-4 bottom-4 left-4 z-50 mx-auto flex max-w-sm items-center gap-2 rounded-lg px-4 py-2.5 text-sm font-medium text-white shadow-lg sm:right-6 sm:bottom-6 sm:left-auto sm:mx-0 ${
+        tone === "error" ? "bg-red-600" : "bg-slate-800"
+      }`}
+    >
+      {children}
+    </div>
+  );
+}
+
+/**
+ * A form field: the label, the control, a hint under it, and the error. The label is tied to the control, and the hint and error
+ * are announced with it, so every form in the app behaves the same for keyboard and screen-reader users. `children` receives the
+ * props to spread on the control: `{(p) => <input className="input" {...p} />}`.
+ */
+export function Field({
+  label,
+  hint,
+  error,
+  children,
+}: {
+  label: string;
+  hint?: ReactNode;
+  error?: string | null;
+  children: (props: { id: string; "aria-describedby"?: string; "aria-invalid"?: true }) => ReactNode;
+}) {
+  const id = useId();
+  const describedBy = [hint ? `${id}-hint` : null, error ? `${id}-error` : null].filter(Boolean).join(" ") || undefined;
+  return (
+    <div>
+      <label htmlFor={id} className="label">
+        {label}
+      </label>
+      {children({ id, "aria-describedby": describedBy, ...(error ? { "aria-invalid": true as const } : {}) })}
+      {hint && (
+        <p id={`${id}-hint`} className="mt-1.5 text-xs text-slate-500">
+          {hint}
+        </p>
+      )}
+      {error && (
+        <p id={`${id}-error`} role="alert" className="mt-1.5 text-xs text-red-700">
+          {error}
+        </p>
+      )}
+    </div>
+  );
+}
+
+/**
+ * A table that never makes the page scroll sideways: it scrolls inside its own frame on a narrow screen. Put a `<table className="kb-table">`
+ * in it. For a list that must read as cards on a phone, render both (`hidden md:block` for this, `md:hidden` for the cards).
+ */
+export function TableFrame({ children, className = "" }: { children: ReactNode; className?: string }) {
+  return <div className={`overflow-x-auto ${className}`}>{children}</div>;
 }
 
 // While any dialog is open the page behind it must not scroll. Several can be open at once (a confirmation over another dialog), so the
@@ -301,7 +439,8 @@ export function RowMenu({ items, label }: { items: MenuItem[]; label: string }) 
 export function formatBytes(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
   if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
-  return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+  if (bytes < 1024 * 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+  return `${(bytes / (1024 * 1024 * 1024)).toFixed(2)} GB`;
 }
 
 export function formatDate(iso: string, withTime = false): string {
@@ -338,7 +477,7 @@ export function Switch({
       } ${disabled ? "opacity-50" : ""}`}
     >
       <span
-        className={`inline-flex h-5 w-5 items-center justify-center rounded-full bg-white shadow transition-transform ${
+        className={`inline-flex h-5 w-5 items-center justify-center rounded-full bg-[#fff] shadow transition-transform ${
           checked ? "translate-x-5.5" : "translate-x-0.5"
         }`}
       >

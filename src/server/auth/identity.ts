@@ -20,6 +20,8 @@ export interface UserRow {
   /** When the temporary password stops working (set exactly while must_change_password = 1). */
   temp_password_expires_at: string | null;
   password_changed_at: string | null;
+  /** null = not checked yet, 1 = meets today's password rule, 0 = chosen under an older, weaker rule (only used to remind the person; never blocks sign-in). */
+  password_policy_ok: number | null;
 }
 
 /** Where an account stands with its password. */
@@ -119,14 +121,14 @@ export class IdentityRepository {
    */
   setOwnPassword(userId: string, passwordHash: string, changedAt: string): void {
     this.db
-      .prepare(`UPDATE users SET password_hash = ?, must_change_password = 0, temp_password_expires_at = NULL, password_changed_at = ? WHERE id = ?`)
+      .prepare(`UPDATE users SET password_hash = ?, must_change_password = 0, temp_password_expires_at = NULL, password_changed_at = ?, password_policy_ok = 1 WHERE id = ?`)
       .run(passwordHash, changedAt, userId);
   }
 
   /** Gives an account a (new) temporary password and ends every session it had. The caller is the Super Admin, never the account itself. */
   setTemporaryPassword(userId: string, passwordHash: string, expiresAt: string): void {
     this.db.transaction(() => {
-      this.db.prepare(`UPDATE users SET password_hash = ?, must_change_password = 1, temp_password_expires_at = ?, password_changed_at = NULL WHERE id = ?`).run(passwordHash, expiresAt, userId);
+      this.db.prepare(`UPDATE users SET password_hash = ?, must_change_password = 1, temp_password_expires_at = ?, password_changed_at = NULL, password_policy_ok = NULL WHERE id = ?`).run(passwordHash, expiresAt, userId);
       this.db.prepare(`DELETE FROM auth_sessions WHERE user_id = ?`).run(userId);
     })();
   }
@@ -138,6 +140,11 @@ export class IdentityRepository {
       if (changed) this.db.prepare(`DELETE FROM auth_sessions WHERE user_id = ?`).run(userId);
       return changed;
     })();
+  }
+
+  /** Records, right after the password was verified, whether it meets today's rule (the plain password is only available then). */
+  setPasswordPolicyOk(userId: string, ok: boolean): void {
+    this.db.prepare(`UPDATE users SET password_policy_ok = ? WHERE id = ? AND (password_policy_ok IS NOT ?)`).run(ok ? 1 : 0, userId, ok ? 1 : 0);
   }
 
   setPlatformAdmin(userId: string, value: boolean): void {

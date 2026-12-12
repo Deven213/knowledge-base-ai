@@ -7,6 +7,7 @@ import { getConfig } from "./config";
 import { getDb } from "./db/client";
 import type { Role } from "./db/constants";
 import { internalError, rejectCrossSite } from "./http";
+import { hitRateLimit, type RateProfileName } from "./security/rate-limit";
 
 /**
  * Who a request is, and which organization it works in. It is always derived on the server from the
@@ -61,6 +62,12 @@ export const unauthenticated = () => NextResponse.json({ error: "Sign in to cont
 /** A person who still has a temporary password may not do anything else until they have chosen their own. */
 export const passwordChangeRequired = () =>
   NextResponse.json({ error: "You must choose a new password before continuing.", code: "password_change_required" }, { status: 403 });
+/** The person (or their workspace) is calling an expensive endpoint faster than allowed. Says how long to wait; nothing about anyone else. */
+export const rateLimited = (retryAfterSeconds: number) =>
+  NextResponse.json(
+    { error: `You're sending requests too quickly. Please wait ${retryAfterSeconds} second${retryAfterSeconds === 1 ? "" : "s"} and try again.`, code: "rate_limited", retryAfterSeconds },
+    { status: 429, headers: { "Retry-After": String(retryAfterSeconds), "Cache-Control": "no-store" } },
+  );
 export const forbidden = () => NextResponse.json({ error: "You don't have permission to do that.", code: "forbidden" }, { status: 403 });
 
 /** Someone without platform rights asked for a platform action: leave a record (never blocks the 403 itself). */
@@ -89,7 +96,15 @@ type TenantHandler<P> = (request: Request, tenant: TenantContext, ctx: RouteCont
  * unless it explicitly opts in (only the password change and "who am I" do): hiding pages in the browser is never
  * what protects the data.
  */
-export function withTenant<P = Record<string, never>>(action: Action | null, handler: TenantHandler<P>, options: { allowWhilePasswordChangeRequired?: boolean } = {}) {
+export function withTenant<P = Record<string, never>>(
+  action: Action | null,
+  handler: TenantHandler<P>,
+  options: {
+    allowWhilePasswordChangeRequired?: boolean;
+    /** The endpoint costs money or CPU: limit how often this person and their workspace may call it (security/rate-limit.ts). */
+    rateLimit?: RateProfileName;
+  } = {},
+) {
   return async (request: Request, ctx: RouteContext<P>): Promise<Response> => {
     if (request.method !== "GET" && request.method !== "HEAD") {
       const crossSite = rejectCrossSite(request);
@@ -106,6 +121,11 @@ export function withTenant<P = Record<string, never>>(action: Action | null, han
     if (action && !can(tenant, action)) {
       if (action === "platform:admin") recordDeniedPlatformAccess(request, tenant);
       return forbidden();
+    }
+    // After authentication and authorization (so it only ever applies to people who may use the endpoint) and before any work is done.
+    if (options.rateLimit) {
+      const decision = hitRateLimit(options.rateLimit, tenant);
+      if (!decision.allowed) return rateLimited(decision.retryAfterSeconds);
     }
     return handler(request, tenant, ctx);
   };

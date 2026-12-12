@@ -263,14 +263,14 @@ describe("the recovery command", () => {
     it("a password that breaks the rules can't be used to create or reset an account", async () => {
       await ensureBootstrap(db, FIRST, FAST);
       const before = { users: count("users"), audit: count("audit_log") };
-      for (const password of ["abc", "aaaaaaaa", SECOND_EMAIL]) {
+      for (const password of ["abc", "abcd", "elevenchars", "aaaaaaaaaaaaaaaa", "Password123456", SECOND_EMAIL]) {
         const result = script.recoverOwner(db, { email: SECOND_EMAIL, password, apply: true, params: FAST });
         expect(result.applied, password).toBe(false);
         expect(result.plan.blockers.join(" ")).toMatch(/can't be used to create the account/);
         expect(result.plan.steps).toEqual([]);
       }
       expect({ users: count("users"), audit: count("audit_log") }).toEqual(before);
-      expect(script.recoverOwner(db, { email: SECOND_EMAIL, password: "abcd", apply: false, params: FAST }).plan.blockers).toEqual([]); // four characters are fine
+      expect(script.recoverOwner(db, { email: SECOND_EMAIL, password: "twelve chars ok", apply: false, params: FAST }).plan.blockers).toEqual([]); // long enough and not predictable
     });
 
     it("there is nowhere to put the account (Default workspace missing or suspended)", async () => {
@@ -501,7 +501,16 @@ describe("the recovery command is part of the project", () => {
   it("only ever touches the owner's own rows (static check of the SQL it can run)", () => {
     const source = read("scripts/owner-recover.mjs");
     const writes = [...source.matchAll(/\b(INSERT INTO|UPDATE|DELETE FROM)\s+([a-z_]+)/g)].map((m) => `${m[1]} ${m[2]}`);
-    expect([...new Set(writes)].sort()).toEqual(["DELETE FROM auth_sessions", "INSERT INTO audit_log", "INSERT INTO memberships", "INSERT INTO users", "UPDATE users"]);
+    expect([...new Set(writes)].sort()).toEqual([
+      "DELETE FROM auth_sessions",
+      "DELETE FROM mfa_challenges",
+      "DELETE FROM mfa_recovery_codes",
+      "DELETE FROM user_mfa",
+      "INSERT INTO audit_log",
+      "INSERT INTO memberships",
+      "INSERT INTO users",
+      "UPDATE users",
+    ]);
     for (const [, table] of source.matchAll(/(?:DELETE FROM|UPDATE)\s+(users|auth_sessions)\b[^"`]*/g)) expect(["users", "auth_sessions"]).toContain(table);
     expect(source).not.toMatch(/DELETE FROM (users|organizations|documents|chunks|conversations)/);
     expect(source).not.toMatch(/\bDROP\b|\bTRUNCATE\b/i);

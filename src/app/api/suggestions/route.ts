@@ -28,4 +28,4 @@ export const GET = withTenant("chat", async (_request, tenant) => {
   } catch (err) {
     return internalError("GET /api/suggestions", err);
   }
-});
+}, { rateLimit: "suggestions" });

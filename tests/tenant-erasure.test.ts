@@ -18,8 +18,12 @@ const tables = (db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' 
 const columns = (table: string) => (db.prepare(`PRAGMA table_info(${table})`).all() as { name: string }[]).map((c) => c.name);
 const foreignKeys = (table: string) => db.prepare(`PRAGMA foreign_key_list(${table})`).all() as ForeignKey[];
 
-/** Tables that are the platform's own (not owned by one customer) and so are deliberately not removed with a workspace. */
-const PLATFORM_TABLES = ["app_settings", "audit_log", "feature_flags", "organizations", "provider_settings", "users"];
+/**
+ * Tables that are the platform's own (not owned by one customer) and so are deliberately not removed with a workspace.
+ * user_mfa and mfa_recovery_codes are an ACCOUNT's own security data (two-step verification): they belong to the person, not to a
+ * workspace, and are removed only when the account itself is deleted (they cascade from users).
+ */
+const PLATFORM_TABLES = ["app_settings", "audit_log", "feature_flags", "mfa_recovery_codes", "organizations", "provider_settings", "user_mfa", "users"];
 
 /** True when deleting the organization row deletes this table's rows: a cascading foreign key to it, directly or through a parent. */
 function cascadesFromOrganization(table: string, seen = new Set<string>()): boolean {
@@ -50,6 +54,7 @@ describe("the schema removes a customer's data with the customer", () => {
       "invitations",
       "memberships",
       "messages",
+      "mfa_challenges",
       "oauth_states",
       "org_settings",
     ]);
@@ -85,7 +90,16 @@ describe("the schema removes a customer's data with the customer", () => {
     // memberships and sessions belong to the account itself. conversations.user_id and invitations.invited_by can sit in ANOTHER
     // customer's workspace, so an account that has either outside the deleted workspace is kept (splitAccounts in
     // src/server/db/tenant-erasure.ts). A new cascading key to users must be handled there before this list is changed.
-    expect(cascadingFromUsers).toEqual(["auth_sessions.user_id", "conversations.user_id", "invitations.invited_by", "memberships.user_id"]);
+    // The two-step verification tables hold the account's own security data and go with the account; nothing of any customer's hangs off them.
+    expect(cascadingFromUsers).toEqual([
+      "auth_sessions.user_id",
+      "conversations.user_id",
+      "invitations.invited_by",
+      "memberships.user_id",
+      "mfa_challenges.user_id",
+      "mfa_recovery_codes.user_id",
+      "user_mfa.user_id",
+    ]);
   });
 
   it("no health-record table cascades from an account: the doctor, the consent recorder and a note's author or approver are plain keys", () => {

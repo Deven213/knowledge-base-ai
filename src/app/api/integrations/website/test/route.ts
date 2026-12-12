@@ -21,4 +21,4 @@ export const POST = withTenant("integrations:manage", async (request, tenant) =>
   } catch (err) {
     return integrationErrorResponse("POST /api/integrations/website/test", err);
   }
-});
+}, { rateLimit: "sync" });

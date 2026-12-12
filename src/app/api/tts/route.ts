@@ -46,4 +46,4 @@ export const POST = withTenant("chat", async (request, tenant) => {
     if (err instanceof VoiceError) return jsonError(err.status, err.message);
     return internalError("POST /api/tts", err);
   }
-});
+}, { rateLimit: "speech" });

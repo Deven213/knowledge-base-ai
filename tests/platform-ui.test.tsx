@@ -24,6 +24,7 @@ import { PlatformConsole } from "@/components/platform/PlatformConsole";
 const session: SessionDTO = {
   user: { id: "me", email: "super@platform.test", displayName: "Super", isPlatformAdmin: true },
   passwordChangeRequired: false,
+  passwordUpgradeRecommended: false,
   organization: { id: "hq", name: "Platform HQ", slug: "hq", role: "owner" },
   organizations: [{ id: "hq", name: "Platform HQ", slug: "hq", role: "owner" }],
   permissions: ["members:manage", "platform:admin"],
@@ -117,16 +118,19 @@ describe("customer list", () => {
   it("shows every workspace with its status and where its Customer Admin is with their first sign-in", async () => {
     render(<PlatformConsole />);
 
-    const acme = await screen.findByRole("button", { name: "Open Acme" });
-    expect(within(acme).getByText("Active")).toBeTruthy();
-    expect(within(screen.getByRole("button", { name: "Open Globex" })).getByText("Suspended")).toBeTruthy();
-    const initech = screen.getByRole("button", { name: "Open Initech" });
-    expect(within(initech).getByText("Waiting for first sign-in")).toBeTruthy();
-    expect(initech.textContent).toContain("login ID boss@initech.test");
-    expect(initech.textContent).toContain("CUST-0042");
-    expect(within(screen.getByRole("button", { name: "Open Hooli" })).getByText("No Customer Admin")).toBeTruthy();
-    expect(within(screen.getByRole("button", { name: "Open Lapsed Co" })).getByText("Temporary password expired")).toBeTruthy();
-    expect(within(acme).queryByText(/first sign-in|expired|Customer Admin/i)).toBeNull(); // an activated customer needs no badge
+    // On a wide screen the list is a table: the customer's name is the button, and its status is in the same row.
+    const rowOf = (name: string) => within(screen.getByRole("button", { name: `Open ${name}` }).closest("tr")!);
+    await screen.findByRole("button", { name: "Open Acme" });
+    const acme = rowOf("Acme");
+    expect(acme.getByText("Active")).toBeTruthy();
+    expect(rowOf("Globex").getByText("Suspended")).toBeTruthy();
+    const initech = rowOf("Initech");
+    expect(initech.getByText("Waiting for first sign-in")).toBeTruthy();
+    expect(initech.getByText("login ID boss@initech.test")).toBeTruthy();
+    expect(initech.getByText("CUST-0042")).toBeTruthy();
+    expect(rowOf("Hooli").getByText("No Customer Admin")).toBeTruthy();
+    expect(rowOf("Lapsed Co").getByText("Temporary password expired")).toBeTruthy();
+    expect(acme.queryByText(/waiting for first sign-in|expired|No Customer Admin/i)).toBeNull(); // an activated customer needs no badge
     expect(screen.getByText("6 workspaces")).toBeTruthy();
   });
 
@@ -711,7 +715,7 @@ describe("audit log", () => {
 
     expect(await screen.findByText("Blocked a Super Admin request")).toBeTruthy();
     expect(screen.getByText("denied")).toBeTruthy();
-    expect(screen.getByText(/by owner@acme.test/)).toBeTruthy();
+    expect(screen.getByText("owner@acme.test")).toBeTruthy();
     expect(screen.getAllByText("Suspended a workspace").length).toBeGreaterThan(50);
     expect(apiMock.platformAuditLog).toHaveBeenCalledWith({ limit: 100 });
 

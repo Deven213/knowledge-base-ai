@@ -68,9 +68,9 @@ export function SourceChip({ citation, onClick }: { citation: CitationDTO; onCli
       type="button"
       onClick={onClick}
       title={`Show the passage: ${label}`}
-      className="inline-flex max-w-full items-center gap-1.5 rounded-full border border-slate-300 bg-white px-2.5 py-1 text-[13px] text-slate-700 transition-colors hover:border-brand-600 hover:bg-brand-50 hover:text-brand-700 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-brand-600"
+      className="inline-flex max-w-full items-center gap-1.5 rounded-full border border-ans-line bg-ans-card px-2.5 py-1 text-[0.78rem] text-ans-ink transition-colors hover:border-ans-orange hover:bg-ans-orange-lt focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ans-orange-strong"
     >
-      <Icon className="h-3.5 w-3.5 shrink-0 text-slate-500" aria-hidden />
+      <Icon className="h-3.5 w-3.5 shrink-0 text-ans-orange-ink" aria-hidden />
       <span className="truncate">{label}</span>
     </button>
   );

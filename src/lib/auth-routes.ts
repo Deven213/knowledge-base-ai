@@ -9,8 +9,11 @@ export const PROTECTED_PAGE_PREFIXES = ["/admin", "/app", "/chat", "/settings", 
 /** Where someone who still has a temporary password is sent, and the only product page they may open. */
 export const PASSWORD_CHANGE_PATH = "/change-password";
 
-/** The only API routes reachable without a session: signing in and out. */
+/** API routes reachable without a session: signing in and out (and the second step of signing in). */
 const PUBLIC_API_PREFIXES = ["/api/auth/"] as const;
+
+/** Public API routes matched EXACTLY (never as a prefix, so nothing under them is public): the health check that uptime monitors and the host's load balancer call. */
+const PUBLIC_API_EXACT = ["/api/health"] as const;
 
 const DEFAULT_AFTER_LOGIN = "/admin";
 
@@ -21,7 +24,7 @@ export function isProtectedPage(pathname: string): boolean {
 }
 
 export function isProtectedApi(pathname: string): boolean {
-  return underPrefix(pathname, "/api") && !PUBLIC_API_PREFIXES.some((p) => pathname.startsWith(p));
+  return underPrefix(pathname, "/api") && !PUBLIC_API_PREFIXES.some((p) => pathname.startsWith(p)) && !(PUBLIC_API_EXACT as readonly string[]).includes(pathname);
 }
 
 /**

@@ -53,11 +53,9 @@ describe("ClearFailedButton", () => {
     expect(isDisabled(mainButton("Clear 3 failed"))).toBe(false);
   });
 
-  it("is disabled when there is nothing to clear", () => {
+  it("is not shown at all when there is nothing to clear", () => {
     render(<ClearFailedButton failedCount={0} onCleared={vi.fn()} />);
-    const button = mainButton("Clear 0 failed");
-    expect(isDisabled(button)).toBe(true);
-    fireEvent.click(button);
+    expect(screen.queryByRole("button", { name: /Clear/ })).toBeNull();
     expect(screen.queryByRole("dialog")).toBeNull();
   });
 
@@ -180,7 +178,8 @@ describe("Documents page", () => {
     expect(screen.getByRole("dialog").textContent).toContain("This will remove 2 failed document records");
     confirm();
 
-    await waitFor(() => expect(isDisabled(screen.getByRole("button", { name: "Clear 0 failed" }))).toBe(true));
+    // Nothing failed any more, so the button goes away (the confirmation of what was cleared stays, below).
+    await waitFor(() => expect(screen.queryByRole("button", { name: /^Clear d+ failed$/ })).toBeNull());
     expect(apiMock.clearFailedDocuments).toHaveBeenCalledTimes(1);
     expect(screen.queryByText("Alpha scan.pdf")).toBeNull();
     expect(screen.getByText("Alpha guide.pdf")).toBeTruthy(); // indexed document stays

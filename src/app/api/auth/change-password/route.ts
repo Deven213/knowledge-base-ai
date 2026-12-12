@@ -68,7 +68,7 @@ export const POST = withTenant(
 
       passwordChangeThrottle.clear(keys.filter((k) => k.startsWith("acct:")));
       const res = NextResponse.json({ changed: true, redirect: "/admin" }, { headers: { "Cache-Control": "no-store" } });
-      res.cookies.set(sessionCookie(session.token, session.expiresAt));
+      res.cookies.set(sessionCookie(session.token, session.expiresAt, request));
       return res;
     } catch (err) {
       return internalError("POST /api/auth/change-password", err);

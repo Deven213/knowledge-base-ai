@@ -9,6 +9,16 @@ export function jsonError(status: number, error: string): NextResponse {
   return NextResponse.json({ error }, { status });
 }
 
+/**
+ * A 303 redirect to a PATH on this site. The Location is relative, so the browser resolves it against the address it used: it never depends
+ * on the host the server happens to be bound to or sits behind (an absolute URL built from request.url can point at 127.0.0.1 or an internal
+ * name), and a plain form POST whose page sets `form-action 'self'` is not blocked on the redirect. Only ever pass a path that is safe
+ * (safeRedirect() or a literal).
+ */
+export function seeOther(path: string): NextResponse {
+  return new NextResponse(null, { status: 303, headers: { Location: path } });
+}
+
 export function zodMessage(err: ZodError): string {
   return err.issues.map((i) => (i.path.length ? `${i.path.join(".")}: ${i.message}` : i.message)).join("; ");
 }

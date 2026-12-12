@@ -18,6 +18,8 @@
     "mock:status": "node scripts/mock-consultations.mjs status",
     "mock:check": "node scripts/mock-consultations.mjs check",
     "mock:ai": "node scripts/fake-gemini.mjs",
+    "dev:demo": "node scripts/dev-demo.mjs",
+    "demo:seed-docs": "node scripts/seed-demo-documents.mjs",
     "test": "vitest run",
     "test:watch": "vitest"
   },

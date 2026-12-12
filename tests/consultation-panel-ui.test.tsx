@@ -37,6 +37,13 @@ describe("the recorder panel", () => {
     fireEvent.click(screen.getByRole("button", { name: /Start recording/ }));
     await screen.findByRole("timer");
     expect(mic.recorders).toHaveLength(1);
+    // The leave-guard is armed by an effect that can run a moment AFTER the timer is on screen (it did under a busy machine), so
+    // wait until it really is armed instead of assuming it is.
+    await waitFor(() => {
+      const probe = new Event("beforeunload", { cancelable: true });
+      window.dispatchEvent(probe);
+      expect(probe.defaultPrevented).toBe(true);
+    });
   };
   const serverAcceptsUploads = () => {
     apiMock.startRecordingUpload.mockResolvedValue({ recordingId: "r1", partBytes: 1000, receivedParts: [] });
@@ -246,7 +253,7 @@ describe("the recorder panel", () => {
       mic.recorders[0]!.emit(1500);
       fireEvent.click(screen.getByRole("button", { name: /Stop and save/ }));
       await waitFor(() => expect(onUploaded).toHaveBeenCalled());
-      expect(asked()).toBe(false); // the server has it: nothing is lost by leaving
+      await waitFor(() => expect(asked()).toBe(false)); // the server has it: nothing is lost by leaving (the guard lets go a moment after)
       const nav = sidebarLink();
       fireEvent.click(nav.link);
       expect(nav.outcome.followed).toBe(true); // nothing to lose any more: the link is followed

@@ -71,10 +71,10 @@ describe("password hashing", () => {
   });
 
   it("checks a password policy and a fake hash for unknown users", async () => {
-    expect(passwordProblem("abc", "a@b.test")).toMatch(/at least 4/);
-    expect(passwordProblem("", "a@b.test")).toMatch(/at least 4/);
-    expect(passwordProblem("abcd", "a@b.test")).toBeNull(); // the shortest allowed
-    expect(passwordProblem("short", "a@b.test")).toBeNull();
+    expect(passwordProblem("abc", "a@b.test")).toMatch(/at least 12/);
+    expect(passwordProblem("", "a@b.test")).toMatch(/at least 12/);
+    expect(passwordProblem("elevenchars", "a@b.test")).toMatch(/at least 12/);
+    expect(passwordProblem("twelve chars", "a@b.test")).toBeNull(); // the shortest allowed
     expect(passwordProblem("a@b.test    ", "a@b.test")).toMatch(/email/);
     expect(passwordProblem("aaaaaaaaaaaa", "a@b.test")).toMatch(/repetitive/);
     expect(passwordProblem("x".repeat(201), "a@b.test")).toMatch(/at most/);

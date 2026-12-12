@@ -1,8 +1,7 @@
 // public-route: ending your own session must work even when the session is already gone.
-import { NextResponse } from "next/server";
 import { SESSION_COOKIE } from "@/lib/auth-routes";
 import { getAuth, sessionTokenFromRequest } from "@/server/auth/service";
-import { internalError, rejectCrossSite } from "@/server/http";
+import { internalError, rejectCrossSite, seeOther } from "@/server/http";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -13,7 +12,7 @@ export async function POST(request: Request) {
   if (crossSite) return crossSite;
   try {
     getAuth().deleteSession(sessionTokenFromRequest(request));
-    const res = NextResponse.redirect(new URL("/", request.url), 303);
+    const res = seeOther("/");
     res.cookies.delete({ name: SESSION_COOKIE, path: "/" });
     return res;
   } catch (err) {

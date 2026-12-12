@@ -322,7 +322,8 @@ describe("choosing a new password", () => {
   it("enforces the password policy, and refuses to keep the same password", async () => {
     const { cookie, temporary, email } = await firstLogin("Initech");
     const refusals = [
-      [temporary, "abc", /at least 4 characters/],
+      [temporary, "elevenchars", /at least 12 characters/],
+      [temporary, "Password123456", /too easy to guess/],
       [temporary, email, /email/i],
       [temporary, temporary, /different from the current/],
       [temporary, "x".repeat(300), null],
